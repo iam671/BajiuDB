@@ -18,6 +18,8 @@ The object list supports Ctrl/Command multi-select, Shift ranges, select-all and
 
 Closing a database closes its related table, design, query and console tabs after any required unsaved-work confirmation. Other databases and the server connection remain open.
 
+The table context menu offers **清空表 (Empty table)**. After confirmation it removes all records and resets auto-increment while retaining the schema. This operation cannot be rolled back and does not disable foreign key checks. Resolve outstanding changes, tasks and transactions on the connection first. Matching open data tabs and editable query results refresh without closing their tabs.
+
 ## Edit table data
 
 Grid view is the default. Use the icons after the pagination information to switch to form view. Data pages contain up to 1,000 records; scrolling is virtualized. Drag column boundaries to resize; widths/visibility are remembered for that connection, database and table.

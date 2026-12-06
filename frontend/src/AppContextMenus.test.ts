@@ -39,5 +39,5 @@ it('handles Save As cancellation and export errors inline without opening anothe
 })
 it('groups connection, root, group, table and blank-area menus without changing their commands',async()=>{
  await mount();await context('.tree-connection');expect(groups()).toEqual([['关闭连接'],['编辑连接…','复制连接…'],['移至分组…'],['删除连接']]);await context('.tree-root');expect(groups()).toEqual([['新建连接…','新建组'],['关闭所有连接']]);await context('.tree-group');expect(groups()).toEqual([['新建连接…'],['重命名组'],['删除组'],['关闭所有连接']])
- root.querySelector('.tree-database')!.dispatchEvent(mouse('dblclick'));await settle();await context('.object-table tbody tr');expect(groups()).toEqual([['新建表','设计表'],['导入向导','导出向导'],['数据字典','数据生成','运行SQL文件...','在数据库中查询'],['删除表'],['刷新']]);await context('.object-list-scroll');expect(groups()).toEqual([['新建表'],['导入向导','导出向导'],['数据字典','数据生成','运行SQL文件'],['在数据库中查找'],['刷新']])
+ root.querySelector('.tree-database')!.dispatchEvent(mouse('dblclick'));await settle();await context('.object-table tbody tr');expect(groups()).toEqual([['新建表','设计表'],['导入向导','导出向导'],['数据字典','数据生成','运行SQL文件...','在数据库中查询'],['清空表','删除表'],['刷新']]);await context('.object-list-scroll');expect(groups()).toEqual([['新建表'],['导入向导','导出向导'],['数据字典','数据生成','运行SQL文件'],['在数据库中查找'],['刷新']])
 })

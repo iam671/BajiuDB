@@ -1,4 +1,4 @@
-import {createApp,nextTick,type App} from 'vue'
+import {createApp,nextTick,reactive,type App} from 'vue'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import QueryEditor from './QueryEditor.vue'
 import {defaults,type QueryResult} from './api'
@@ -18,8 +18,8 @@ beforeEach(()=>{
  })} as never}}
 })
 afterEach(()=>{app?.unmount();root.remove();delete window.go;vi.unstubAllGlobals()})
-async function mount(sql='SELECT name AS display_name,birthday FROM items WHERE id>0 LIMIT 10'){
- const confirm=vi.fn(),quick=vi.fn();app=createApp(QueryEditor,{profile:{...defaults(),id:'qa'},database:'qa',initialSQL:sql,active:true,connected:true,sessionKey:'qa',onConfirm:confirm,onQuickEdit:quick});app.mount(root);await settle();button('执行（选中或全部）').click();await settle();return {confirm,quick}
+async function mount(sql='SELECT name AS display_name,birthday FROM items WHERE id>0 LIMIT 10',tableRefreshes?:Record<string,number>){
+ const confirm=vi.fn(),quick=vi.fn();app=createApp(QueryEditor,{profile:{...defaults(),id:'qa'},database:'qa',initialSQL:sql,active:true,connected:true,sessionKey:'qa',tableRefreshes,onConfirm:confirm,onQuickEdit:quick});app.mount(root);await settle();button('执行（选中或全部）').click();await settle();return {confirm,quick}
 }
 it('edits projected fields, retains hidden key/snapshot guards and only writes on Save',async()=>{
  const {confirm,quick}=await mount();expect(root.querySelectorAll('.table-data-grid thead th')).toHaveLength(3);expect(root.querySelector('.table-data-grid thead')?.textContent).toContain('display_name');expect(commands.filter(s=>s.startsWith('SELECT'))).toHaveLength(1)
@@ -34,4 +34,10 @@ it('executes complex queries once as read-only and falls back before data reads 
 })
 it('does not execute the original SQL again when an actual canonical data read fails',async()=>{
  failRead=true;await mount('SELECT name FROM items');expect(commands.filter(s=>s.startsWith('SELECT'))).toHaveLength(1);expect(commands).not.toContain('SELECT name FROM items');expect(root.textContent).toContain('read failed')
+})
+it('refreshes the matching editable result after an external table clear while retaining the SQL tab',async()=>{
+ const refreshes=reactive<Record<string,number>>({});await mount('SELECT name FROM items',refreshes);expect(root.querySelectorAll('.table-data-grid tr[aria-selected]')).toHaveLength(1)
+ const original=window.go!.main.App.DatabaseAdmin
+ window.go!.main.App.DatabaseAdmin=vi.fn(async(task,id,db,request)=>request.sql?.startsWith('SELECT CONVERT')?{completed:1,error:'',text:'',results:[result(['id','name','birthday'],[])]}:original(task,id,db,request))
+ refreshes[JSON.stringify(['qa','qa','items'])]=1;await settle();expect(root.querySelectorAll('.table-data-grid tr[aria-selected]')).toHaveLength(0);expect(root.querySelector<HTMLTextAreaElement>('[aria-label="SQL 编辑器"]')!.value).toBe('SELECT name FROM items');expect(root.querySelector('.query-editable-result')).not.toBeNull()
 })

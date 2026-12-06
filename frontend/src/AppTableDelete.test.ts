@@ -1,7 +1,7 @@
 import {createApp,nextTick,type App} from 'vue'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import Workspace from './App.vue'
-import {defaults} from './api'
+import {defaults,type AdminRequest,type QueryResult} from './api'
 let app:App|undefined,root:HTMLDivElement,admin:ReturnType<typeof vi.fn>,list:ReturnType<typeof vi.fn>,names:string[],fail:boolean
 const original=['alpha','beta','odd`table']
 async function settle(){for(let i=0;i<20;i++){await nextTick();await Promise.resolve()}}
@@ -36,4 +36,40 @@ it('clears selection on blank/outside clicks while keeping it for table actions 
  await mount();await click(0);await click(1,{ctrlKey:true});root.querySelector('.application-statusbar')!.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));await settle();expect(selected()).toEqual([])
  await click(0);await click(1,{ctrlKey:true});const remove=button('删除表',root.querySelector('.object-toolbar')!);remove.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));remove.click();await settle();expect(root.querySelectorAll('.confirmation-items li')).toHaveLength(2);button('取消').click();await settle();expect(selected()).toEqual(['alpha','beta'])
  const viewport=root.querySelector<HTMLElement>('.object-list-scroll')!;viewport.getBoundingClientRect=()=>new DOMRect(0,0,500,400);Object.defineProperties(viewport,{clientWidth:{value:500},clientHeight:{value:400}});viewport.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:200,clientY:200,detail:1}));await settle();expect(selected()).toEqual([]);expect(admin).not.toHaveBeenCalled()
+})
+it('offers clear-table on actual table menus only, confirms the exact target and preserves the schema',async()=>{
+ admin.mockImplementation(async()=>({completed:1,error:'',results:[],text:''}));await mount()
+ const target=rows()[2]!;target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();button('清空表',root.querySelector('[role="menu"]')!).click();await settle();expect(root.querySelector('[role="alertdialog"]')?.textContent).toContain('odd`table');expect(root.querySelector('[role="alertdialog"]')?.textContent).toContain('重置自动递增值');expect(admin).not.toHaveBeenCalled();button('取消').click();await settle();expect(admin).not.toHaveBeenCalled()
+ target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();button('清空表',root.querySelector('[role="menu"]')!).click();await settle();button('清空表',root.querySelector('[role="alertdialog"]')!).click();await settle();expect(admin).toHaveBeenCalledExactlyOnceWith(expect.any(String),'qa','qa_db',{operation:'query',sql:'TRUNCATE TABLE `qa_db`.`odd``table`;'});expect(rows().map(row=>row.dataset.objectKey)).toEqual(original)
+ root.querySelector('.tree-category')!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();expect(root.querySelector('[role="menu"]')?.textContent).not.toContain('清空表')
+})
+it('rechecks the connection before clear-table confirmation executes',async()=>{
+ vi.useFakeTimers()
+ try{
+  await mount();rows()[0]!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();button('清空表',root.querySelector('[role="menu"]')!).click();await settle()
+  window.go!.main.App.ListSessions=vi.fn(async()=>[]);await vi.advanceTimersByTimeAsync(15000);await settle();button('清空表',root.querySelector('[role="alertdialog"]')!).click();await settle();expect(admin).not.toHaveBeenCalled();expect(root.textContent).toContain('连接或工作状态已变化')
+ }finally{vi.useRealTimers()}
+})
+it('refreshes after clear-table server errors without disabling foreign keys',async()=>{
+ admin.mockImplementation(async()=>({completed:0,error:'foreign key rejected',results:[],text:''}));await mount();rows()[0]!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();button('清空表',root.querySelector('[role="menu"]')!).click();await settle();button('清空表',root.querySelector('[role="alertdialog"]')!).click();await settle();expect(admin).toHaveBeenCalledOnce();expect(admin.mock.calls[0]![3].sql).toBe('TRUNCATE TABLE `qa_db`.`alpha`;');expect(list).toHaveBeenCalledTimes(2);expect(root.querySelector('.navigation-error')?.textContent).toContain('foreign key rejected');expect(rows()).toHaveLength(3)
+})
+it('shows progress outside the locked workspace and can cancel an outstanding clear request',async()=>{
+ let finish!:(value:unknown)=>void
+ admin.mockImplementation(()=>new Promise(resolve=>{finish=resolve}));const cancel=vi.fn(async()=>{finish({completed:0,error:'request cancelled',results:[]})});window.go!.main.App.CancelDatabaseTask=cancel
+ await mount();rows()[0]!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();button('清空表',root.querySelector('[role="menu"]')!).click();await settle();button('清空表',root.querySelector('[role="alertdialog"]')!).click();await settle()
+ const progress=root.querySelector('.clear-table-progress')!;expect(progress.closest('[inert]')).toBeNull();expect(root.querySelector('.desktop-workspace')?.hasAttribute('inert')).toBe(true);button('停止',progress).click();await settle();expect(cancel).toHaveBeenCalledWith(admin.mock.calls[0]![0]);expect(root.querySelector('.clear-table-progress')).toBeNull();expect(root.querySelector('.desktop-workspace')?.hasAttribute('inert')).toBe(false);expect(root.querySelector('.navigation-error')?.textContent).toContain('request cancelled')
+})
+it('refreshes an open data tab after clearing, and protects its unsaved changes on the next attempt',async()=>{
+ let cleared=false
+ const result=(columns:string[],rows:(string|null)[][]):QueryResult=>({columns,rows,affected:'0',truncated:false})
+ admin.mockImplementation(async(_task:string,_id:string,_db:string,req:AdminRequest)=>{
+  const sql=req.sql??''
+  if(sql.startsWith('SHOW FULL'))return {completed:4,error:'',results:[result(['Field','Type','Null','Key','Default','Extra','Comment'],[['id','int','NO','PRI',null,'',''],['value','varchar(50)','YES','',null,'','']]),result(['Non_unique','Key_name','Seq_in_index','Column_name','Index_type'],[['0','PRIMARY','1','id','BTREE']]),result([],[]),result([],[])]}
+  if(sql.startsWith('TRUNCATE')){cleared=true;return {completed:1,error:'',results:[]}}
+  return {completed:1,error:'',results:[result(['id','value'],cleared?[]:[['1','original']])]}
+ })
+ await mount();rows()[0]!.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await settle();expect(root.querySelectorAll('.table-data-grid tr[aria-selected]')).toHaveLength(1)
+ const context=async()=>{root.querySelector('.tree-table')!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();button('清空表',root.querySelector('[role="menu"]')!).click();await settle()}
+ await context();button('清空表',root.querySelector('[role="alertdialog"]')!).click();await settle();expect(root.querySelectorAll('.table-data-grid tr[aria-selected]')).toHaveLength(0);expect(root.querySelector('.table-data-editor')).not.toBeNull()
+ const data=root.querySelector('.table-data-editor')!;button('新增',data).click();await settle();await context();expect(root.querySelector('[role="alertdialog"]')).toBeNull();expect(root.querySelector('.navigation-error')?.textContent).toContain('未保存修改');expect(admin.mock.calls.filter(call=>call[3].sql?.startsWith('TRUNCATE'))).toHaveLength(1)
 })

@@ -2,7 +2,7 @@
 import {computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {Plus,Save,Trash2,RefreshCw,Search,ChevronLeft,ChevronRight,ChevronsLeft,LayoutGrid,List,Undo2,LoaderCircle,Square,Columns3,SlidersHorizontal,PanelRight,GitBranch,Check,RotateCcw,X,Pencil} from '@lucide/vue'
 import {api,errorText,type AdminRequest,type AdminResult,type Profile,type QueryResult} from './api'
-import {deleteRowSQL,makeDraft,metadataSQL,pageSQL,readColumns,readIndexes,saveRowSQL,uniqueKey,type CellDraft,type TableColumn,type TableFilter,type TableIndex,type TableSection} from './tableEditing'
+import {deleteRowsSQL,makeDraft,metadataSQL,pageSQL,readColumns,readIndexes,saveRowSQL,uniqueKey,type CellDraft,type TableColumn,type TableFilter,type TableIndex,type TableSection} from './tableEditing'
 import {clampColumnWidth,defaultColumnWidth,readColumnLayout} from './tablePresentation'
 import {cellClipboardText,copyTableRecord,type TableCopyFormat} from './tableClipboard'
 import {useMenuDismissal} from './menuDismissal'
@@ -11,7 +11,7 @@ import {queryProjection,type EditableQuery} from './queryEditing'
 import SearchableSelect from './SearchableSelect.vue'
 import {cellValueError,type CellValueRequest} from './cellValueTools'
 const instanceID=crypto.randomUUID()
-const props=defineProps<{profile:Profile;database:string;table:string;section:TableSection;active:boolean;connected:boolean;sessionKey:string;query?:EditableQuery}>()
+const props=defineProps<{profile:Profile;database:string;table:string;section:TableSection;active:boolean;connected:boolean;sessionKey:string;query?:EditableQuery;refreshKey?:number}>()
 type Confirmation={title:string;body:string;label:string;action:()=>void|Promise<void>}
 const emit=defineEmits<{confirm:[request:Confirmation];dirty:[value:boolean];section:[value:TableSection];busy:[value:boolean];design:[];'query-unavailable':[reason:string];'quick-edit':[request:CellValueRequest]}>()
 class StatementError extends Error{}
@@ -19,6 +19,7 @@ const sections:[TableSection,string][]=[['data','数据'],['fields','字段'],['
 const section=ref<TableSection>(props.section),view=ref<'form'|'grid'>('grid'),running=ref(false),error=ref(''),message=ref(''),columns=ref<TableColumn[]>([]),indexes=ref<TableIndex[]>([]),foreignKeys=ref<QueryResult>(),triggers=ref<QueryResult>(),data=shallowRef<QueryResult>(),page=ref(1),pageInput=ref(1),selectedIndex=ref(-1),original=ref<(string|null)[]>(),draft=ref<CellDraft[]>([]),isNew=ref(false),baseline=ref('[]'),uncertain=ref(false),sessionChanged=ref(false),sort=ref(''),descending=ref(false)
 const saveButton=ref<HTMLButtonElement>(),addButton=ref<HTMLButtonElement>()
 const selectedColumn=ref<number|null>(null),editingColumn=ref<number|null>(null)
+const selectedRows=ref(new Set<number>()),selectionAnchor=ref(-1)
 let cellBeforeEdit:CellDraft|undefined
 type CellRow=number|'new'
 const filter=ref<TableFilter>({column:'',operator:'contains',value:''}),appliedFilter=ref<TableFilter>({...filter.value})
@@ -64,7 +65,7 @@ function closeContext(){copyAsOpen.value=false;cellMenu.value=null}
 useMenuDismissal(()=>cellMenu.value?cellMenuRef.value:undefined,closeContext)
 function contextCell(event:MouseEvent,row:CellRow,column:number){
  event.preventDefault();event.stopPropagation();if(running.value)return
- const open=()=>{if(!currentRow(row)){if(row==='new')return;pick(row)}finishCellEdit();copyAsOpen.value=false;selectedColumn.value=column;cellMenu.value={row,column,x:Math.max(4,Math.min(event.clientX,window.innerWidth-210)),y:Math.max(4,Math.min(event.clientY,window.innerHeight-205))};void nextTick(()=>cellMenuRef.value?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())}
+ const open=()=>{if(!currentRow(row)){if(row==='new')return;pick(row,selectedRows.value.has(row))}finishCellEdit();copyAsOpen.value=false;selectedColumn.value=column;cellMenu.value={row,column,x:Math.max(4,Math.min(event.clientX,window.innerWidth-210)),y:Math.max(4,Math.min(event.clientY,window.innerHeight-205))};void nextTick(()=>cellMenuRef.value?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())}
  if(currentRow(row))open();else guard(open)
 }
 const menuWritable=computed(()=>{const m=cellMenu.value,c=m?columns.value[m.column]:undefined;return !!m&&currentRow(m.row)&&!!c&&editable(c)})
@@ -105,16 +106,26 @@ function rollbackTransaction(){if(!transactionID.value)return;emit('confirm',{ti
 async function perform(action:()=>Promise<void>){if(running.value||!props.connected)return;running.value=true;error.value='';message.value='';try{await action()}catch(e){if(!disposed){error.value=errorText(e);if(props.query&&!initialized&&!queryCancelled)emit('query-unavailable',error.value)}}finally{running.value=false}}
 async function stop(){queryCancelled=true;if(task)await api.CancelDatabaseTask(task).catch(e=>{error.value=errorText(e)})}
 defineExpose({cancel:stop})
-function pick(index:number){editingColumn.value=null;selectedColumn.value=null;cellBeforeEdit=undefined;selectedIndex.value=index;isNew.value=false;original.value=rows.value[index]?[...rows.value[index]!]:undefined;draft.value=original.value?makeDraft(columns.value,original.value):[];baseline.value=JSON.stringify(draft.value)}
+function pick(index:number,preserveSelection=false){editingColumn.value=null;selectedColumn.value=null;cellBeforeEdit=undefined;selectedIndex.value=index;isNew.value=false;original.value=rows.value[index]?[...rows.value[index]!]:undefined;draft.value=original.value?makeDraft(columns.value,original.value):[];baseline.value=JSON.stringify(draft.value);if(!preserveSelection){selectedRows.value=new Set(original.value?[index]:[]);selectionAnchor.value=index}}
 function guard(action:()=>void|Promise<void>){if(running.value)return;if(dirty.value)emit('confirm',{title:'放弃当前记录的修改？',body:'当前记录尚未保存。继续后将丢弃这些修改，数据库中的数据不会因此被删除。',label:'放弃修改',action});else void action()}
 function selectFromList(value:string){const index=Number(value);if(Number.isInteger(index)&&index>=0&&index<rows.value.length)selectRecord(index)}
-function selectRecord(index:number){if(index===selectedIndex.value&&!isNew.value)return;guard(()=>pick(index))}
+function selectRecord(index:number,event?:MouseEvent,column?:number){
+ if(running.value||!rows.value[index])return
+ const additive=!!(event?.ctrlKey||event?.metaKey),range=!!event?.shiftKey,anchor=selectionAnchor.value,source=data.value,session=props.sessionKey
+ const selection=additive?new Set(selectedRows.value):new Set<number>()
+ if(range){const start=anchor>=0?anchor:index;for(let i=Math.min(start,index);i<=Math.max(start,index);i++)selection.add(i)}
+ else if(additive&&selection.has(index))selection.delete(index);else selection.add(index)
+ const active=selection.has(index)?index:[...selection].at(-1)??-1
+ const apply=()=>{if(data.value!==source||props.sessionKey!==session)return;if(active!==selectedIndex.value||isNew.value)pick(active,true);else finishCellEdit();selectedRows.value=selection;if(!range)selectionAnchor.value=index;selectedColumn.value=active===index?(column??null):null}
+ if(active===selectedIndex.value&&!isNew.value)apply();else guard(apply)
+}
 function cellID(row:CellRow,column:number){return 'data-cell-'+instanceID+'-'+row+'-'+column}
 function cellValue(row:CellRow,column:number):CellDraft{if(row==='new'||(!isNew.value&&row===selectedIndex.value))return draft.value[column]??{mode:'null',value:''};const value=rows.value[row]?.[column];return {mode:value===null?'null':'value',value:value??''}}
 function cellText(row:CellRow,column:number){const cell=cellValue(row,column);return cell.mode==='null'?'NULL':cell.mode==='default'?columns.value[column]?.generated?'自动生成':'默认值':cell.value}
 function currentRow(row:CellRow){return row==='new'?isNew.value:!isNew.value&&selectedIndex.value===row}
-function selectCell(row:CellRow,column:number){
+function selectCell(row:CellRow,column:number,event?:MouseEvent){
  if(running.value)return
+ if(row!=='new'&&event){if(currentRow(row)&&editingColumn.value===column&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey)return;selectRecord(row,event,column);return}
  if(currentRow(row)){if(editingColumn.value!==column)finishCellEdit();selectedColumn.value=column;return}
  if(row!=='new')guard(()=>{pick(row);selectedColumn.value=column})
 }
@@ -164,7 +175,7 @@ function search(){guard(()=>perform(async()=>{const previous=appliedFilter.value
 function resetSearch(){guard(()=>perform(async()=>{const previous=appliedFilter.value,previousSort=sort.value,previousDescending=descending.value;filter.value={column:'',operator:'contains',value:''};appliedFilter.value={...filter.value};filterSort.value='';filterDescending.value=false;sort.value='';descending.value=false;try{await loadPage(1)}catch(e){appliedFilter.value=previous;sort.value=previousSort;descending.value=previousDescending;throw e}}))}
 function changeSort(name:string){guard(()=>perform(async()=>{const previous=sort.value,wasDescending=descending.value;descending.value=sort.value===name?!descending.value:false;sort.value=name;filterSort.value=name;filterDescending.value=descending.value;try{await loadPage(1)}catch(e){sort.value=previous;descending.value=wasDescending;throw e}}))}
 function selectSection(value:TableSection){section.value=value;emit('section',value)}
-function add(){if(!props.connected||!columns.value.length)return;guard(async()=>{finishCellEdit();isNew.value=true;original.value=undefined;draft.value=makeDraft(columns.value,undefined);baseline.value=JSON.stringify(draft.value);selectedColumn.value=null;selectSection('data');uncertain.value=false;await nextTick();if(view.value==='grid'){scrollToRow(rows.value.length);await nextTick()}const first=(view.value==='grid'?visibleColumns.value:projectedColumns.value).find(item=>editable(item.column));if(first)startCellEdit('new',first.index)})}
+function add(){if(!props.connected||!columns.value.length)return;guard(async()=>{finishCellEdit();selectedRows.value=new Set();selectionAnchor.value=-1;isNew.value=true;original.value=undefined;draft.value=makeDraft(columns.value,undefined);baseline.value=JSON.stringify(draft.value);selectedColumn.value=null;selectSection('data');uncertain.value=false;await nextTick();if(view.value==='grid'){scrollToRow(rows.value.length);await nextTick()}const first=(view.value==='grid'?visibleColumns.value:projectedColumns.value).find(item=>editable(item.column));if(first)startCellEdit('new',first.index)})}
 function undo(){if(running.value)return;pick(rows.value.length?Math.max(0,selectedIndex.value):-1)}
 function editable(column:TableColumn){return canWrite.value&&!column.generated&&!column.spatial}
 async function mutate(sql:string,operation:'save'|'delete'){
@@ -174,7 +185,22 @@ async function mutate(sql:string,operation:'save'|'delete'){
  try{await loadPage(page.value)}catch(e){throw new Error(message.value+'，但刷新失败：'+errorText(e))}
 }
 async function save(){if(!canWrite.value||!dirty.value)return;await perform(async()=>{await mutate(saveRowSQL(props.database,props.table,columns.value,keys.value,original.value,draft.value),'save')})}
-function remove(){if(!canWrite.value||isNew.value||!original.value)return;let sql:string;try{sql=deleteRowSQL(props.database,props.table,columns.value,keys.value,original.value)}catch(e){error.value=errorText(e);return}emit('confirm',{title:'删除当前记录？',body:'将从“'+props.database+'.'+props.table+'”永久删除当前记录。外键和触发器会按数据库规则执行关联操作。',label:'删除记录',action:()=>perform(()=>mutate(sql,'delete'))})}
+function remove(){
+ if(!canWrite.value||isNew.value||!selectedRows.value.size)return
+ const originals=[...selectedRows.value].sort((a,b)=>a-b).map(index=>[...rows.value[index]!]),count=originals.length,source=data.value,session=props.sessionKey,transaction=transactionID.value,before=JSON.stringify(draft.value)
+ let sql:string;try{sql=deleteRowsSQL(props.database,props.table,columns.value,keys.value,originals)}catch(e){error.value=errorText(e);return}
+ emit('confirm',{title:count===1?'删除当前记录？':'删除选中的 '+count+' 条记录？',body:'将从“'+props.database+'.'+props.table+'”删除选中的 '+count+' 条记录。'+(dirty.value?'当前未保存的记录修改将被放弃。':'')+(transaction?'删除后仍需提交事务。':'此操作无法撤销。')+'外键和触发器按数据库规则执行。',label:'删除记录',action:async()=>{
+  if(disposed||source!==data.value||session!==props.sessionKey||transaction!==transactionID.value||before!==JSON.stringify(draft.value)){error.value='记录或会话已变化，请重新选择后删除';return}
+  await perform(async()=>{
+   let failure='';if(transaction)transactionPending.value=true
+   try{const response=await request(sql);if(response.results[0]?.affected!==String(count))throw new Error('部分记录已被修改或删除，服务器未确认全部删除');message.value=transaction?'已在事务中删除 '+count+' 条记录，尚未提交':'已删除 '+count+' 条记录'}catch(e){failure=errorText(e)+'；删除可能部分完成，请核对刷新后的数据';uncertain.value=true}
+   pick(-1)
+   try{await loadPage(page.value)}catch(e){uncertain.value=true;failure+=(failure?'；':'')+'刷新失败：'+errorText(e)}
+   if(failure)throw new Error(failure)
+  })
+ }})
+}
+watch(()=>props.refreshKey,()=>{if(initialized)refresh()})
 function recordLabel(row:(string|null)[],index:number){const values=keys.value.map(name=>row[columns.value.findIndex(c=>c.name===name)]).join(' / ');return '第 '+(index+1)+' 条'+(values?' · '+values.slice(0,80):'')}
 const fkLabels=['约束','字段','引用库','引用表','引用字段','更新规则','删除规则']
 watch(()=>dirty.value||!!transactionID.value,value=>emit('dirty',value),{immediate:true})
@@ -222,11 +248,11 @@ onUnmounted(()=>{disposed=true;releaseColumnResize?.();window.removeEventListene
      </div>
     </div><p v-else-if="!running" class="table-data-empty">没有记录，可点击“新增”添加数据。</p>
    </template>
-   <div v-else ref="gridViewport" class="table-data-grid" :style="{'--table-grid-row-height':gridRowHeight+'px'}" tabindex="0" aria-label="数据网格，可横向滚动"><table role="grid" :aria-rowcount="gridRowCount+1" :aria-colcount="visibleColumns.length+1" :aria-label="table+'数据'" :style="{width:gridWidth+'px',minWidth:gridWidth+'px'}"><colgroup><col style="width:44px"/><col v-for="item in visibleColumns" :key="item.column.name" :style="{width:columnWidth(item.column)+'px'}"/></colgroup><thead ref="gridHeader"><tr aria-rowindex="1"><th class="row-number">#</th><th v-for="item in visibleColumns" :key="item.column.name" :title="item.column.name+' · '+item.column.type"><button @click="changeSort(item.column.name)" :disabled="running">{{item.label}}<span v-if="sort===item.column.name">{{descending?' ▼':' ▲'}}</span><small>{{item.column.type}}{{item.column.binary?' · HEX':''}}</small></button><span class="table-column-resizer" role="separator" aria-orientation="vertical" :aria-label="'调整'+item.column.name+'列宽'" :aria-valuenow="columnWidth(item.column)" aria-valuemin="72" aria-valuemax="1200" tabindex="0" @pointerdown="resizeColumn($event,item.column)" @click.stop @dblclick.stop="resetColumnWidth(item.column)" @keydown="resizeColumnKeys($event,item.column)"></span></th></tr></thead><tbody>
+   <div v-else ref="gridViewport" class="table-data-grid" :style="{'--table-grid-row-height':gridRowHeight+'px'}" tabindex="0" aria-label="数据网格，可横向滚动"><table role="grid" aria-multiselectable="true" :aria-rowcount="gridRowCount+1" :aria-colcount="visibleColumns.length+1" :aria-label="table+'数据'" :style="{width:gridWidth+'px',minWidth:gridWidth+'px'}"><colgroup><col style="width:44px"/><col v-for="item in visibleColumns" :key="item.column.name" :style="{width:columnWidth(item.column)+'px'}"/></colgroup><thead ref="gridHeader"><tr aria-rowindex="1"><th class="row-number">#</th><th v-for="item in visibleColumns" :key="item.column.name" :title="item.column.name+' · '+item.column.type"><button @click="changeSort(item.column.name)" :disabled="running">{{item.label}}<span v-if="sort===item.column.name">{{descending?' ▼':' ▲'}}</span><small>{{item.column.type}}{{item.column.binary?' · HEX':''}}</small></button><span class="table-column-resizer" role="separator" aria-orientation="vertical" :aria-label="'调整'+item.column.name+'列宽'" :aria-valuenow="columnWidth(item.column)" aria-valuemin="72" aria-valuemax="1200" tabindex="0" @pointerdown="resizeColumn($event,item.column)" @click.stop @dblclick.stop="resetColumnWidth(item.column)" @keydown="resizeColumnKeys($event,item.column)"></span></th></tr></thead><tbody>
     <tr v-if="gridWindow.before" class="table-virtual-spacer" aria-hidden="true"><td :colspan="visibleColumns.length+1" :style="{height:gridWindow.before+'px'}"></td></tr>
-    <template v-for="index in gridWindow.indices" :key="index"><tr v-if="index<rows.length" :aria-rowindex="index+2" :class="{selected:!isNew&&index===selectedIndex}">
-     <td class="row-number" @click="selectRecord(index)">{{(page-1)*1000+index+1}}</td>
-     <td v-for="{column,index:i} in visibleColumns" :id="cellID(index,i)" :key="i" :class="{'cell-selected':!isNew&&index===selectedIndex&&selectedColumn===i}" :tabindex="!isNew&&index===selectedIndex&&selectedColumn===i?0:-1" @click="selectCell(index,i)" @dblclick.stop="startCellEdit(index,i)" @contextmenu="contextCell($event,index,i)">
+    <template v-for="index in gridWindow.indices" :key="index"><tr v-if="index<rows.length" :aria-rowindex="index+2" :aria-selected="selectedRows.has(index)" :class="{selected:!isNew&&selectedRows.has(index)}">
+     <td class="row-number" @click="selectRecord(index,$event)">{{(page-1)*1000+index+1}}</td>
+     <td v-for="{column,index:i} in visibleColumns" :id="cellID(index,i)" :key="i" :class="{'cell-selected':!isNew&&index===selectedIndex&&selectedColumn===i}" :tabindex="!isNew&&index===selectedIndex&&selectedColumn===i?0:-1" @click="selectCell(index,i,$event)" @dblclick.stop="startCellEdit(index,i)" @contextmenu="contextCell($event,index,i)">
       <div v-if="hasRecord&&!isNew&&index===selectedIndex&&editingColumn===i&&columns[i]" class="grid-cell-editor" @click.stop @dblclick.stop>
        <textarea :id="cellID(index,i)+'-input'" :value="draft[i]!.mode==='value'?draft[i]!.value:''" @input="inputCell(i,$event)" :aria-label="columns[i]!.name" :readonly="!editable(columns[i]!)" :placeholder="draft[i]!.mode==='null'?'NULL':''" rows="1" wrap="off" spellcheck="false" @wheel="scrollCellText" @blur="finishCellEdit(i)" @keydown="cellKeys($event,i)"/>
        <button class="cell-quick-trigger" :aria-label="'快捷编辑'+column.name" title="快捷编辑" :disabled="!editable(column)" @mousedown.prevent @click="quickEdit(i)">…</button>

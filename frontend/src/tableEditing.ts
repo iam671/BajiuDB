@@ -51,3 +51,10 @@ export function saveRowSQL(database:string,table:string,columns:TableColumn[],ke
  return 'UPDATE '+tableName(database,table)+' SET '+changes.map(({column,cell})=>qi(column.name)+'='+literal(column,cell.mode==='null'?null:cell.value)).join(',')+' WHERE '+rowPredicate(columns,keys,original)+' LIMIT 1;'
 }
 export function deleteRowSQL(database:string,table:string,columns:TableColumn[],keys:string[],original:(string|null)[]){return 'DELETE FROM '+tableName(database,table)+' WHERE '+rowPredicate(columns,keys,original)+' LIMIT 1;'}
+export function deleteRowsSQL(database:string,table:string,columns:TableColumn[],keys:string[],originals:(string|null)[][]){
+ if(!originals.length)throw new Error('请先选择要删除的记录')
+ if(new Set(originals.map(row=>JSON.stringify(row))).size!==originals.length)throw new Error('所选记录重复，请刷新后重试')
+ const sql=originals.length===1?deleteRowSQL(database,table,columns,keys,originals[0]!):'DELETE FROM '+tableName(database,table)+' WHERE '+originals.map(row=>'('+rowPredicate(columns,keys,row)+')').join(' OR ')+' LIMIT '+originals.length+';'
+ if(new TextEncoder().encode(sql).length>8*1024*1024)throw new Error('所选记录内容过大，请分批删除')
+ return sql
+}
