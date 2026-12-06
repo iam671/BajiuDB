@@ -2,7 +2,7 @@
 import {useTableResizing} from './tableResizing'
 useTableResizing()
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { Plug, Unplug, Plus, Database, Table2, PanelsTopLeft, Braces, Users, Wrench, FileCode2, SquareTerminal, Archive, Workflow, Network, ChartNoAxesColumn, ChevronDown, ChevronRight, Folder, Search, X, RefreshCw, Pencil, Trash2, Copy, Info, List, LayoutGrid, PanelRight, SlidersHorizontal, FileText, Clock3, AlertCircle, CheckCircle2, LoaderCircle, Eye, ShieldCheck, Check, FolderOpen } from '@lucide/vue'
+import { Plug, Unplug, Plus, Database, Table2, PanelsTopLeft, Braces, Users, Wrench, FileCode2, SquareTerminal, Archive, Workflow, Network, ChartNoAxesColumn, ChevronDown, ChevronLeft, ChevronRight, Folder, Search, X, RefreshCw, Pencil, Trash2, Copy, Info, List, LayoutGrid, PanelRight, SlidersHorizontal, FileText, Clock3, AlertCircle, CheckCircle2, LoaderCircle, Eye, ShieldCheck, Check, FolderOpen } from '@lucide/vue'
 import ConnectionDialog from './ConnectionDialog.vue'
 import ConnectionTypePicker from './ConnectionTypePicker.vue'
 import DatabaseEngineIcon from './DatabaseEngineIcon.vue'
@@ -88,20 +88,44 @@ const configPath = ref('')
 const desktop = ref(isDesktop())
 const nativeWindows=hasNativeWindows()
 const menu = ref('')
-const contextMenu = reactive({open:false,x:0,y:0,kind:'connection' as 'root'|'group'|'connection'|'database'|'table'|'table-blank',database:'',connectionID:'',table:'',fromObjectList:false})
+const contextMenu = reactive({open:false,x:0,y:0,kind:'connection' as 'root'|'group'|'connection'|'database'|'table'|'table-blank'|'tab',database:'',connectionID:'',table:'',tabID:'objects',fromObjectList:false})
 const databaseTool=ref<{profile:Profile;database:string;mode:Exclude<DatabaseToolMode,'console'>;table?:string;initialSQL?:string}|null>(null)
 type WorkspaceDocument={id:string;title:string;profile:Profile;database:string;busy?:boolean}&({kind:'query';initialSQL:string;dirty:boolean}|{kind:'console';dirty:boolean}|{kind:'table';table:string;section:TableSection;dirty:boolean}|{kind:'design';table?:string;dirty:boolean})
 const workspaceTabs=ref<WorkspaceDocument[]>([]),activeWorkspaceTab=ref('objects')
 const tableRefreshes=reactive<Record<string,number>>({})
 const clearTask=ref(''),clearingTable=ref('')
 const activeDocument=computed(()=>workspaceTabs.value.find(tab=>tab.id===activeWorkspaceTab.value))
+const workspaceTabStrip=ref<HTMLElement>(),tabOverflow=ref(false),canScrollTabsLeft=ref(false),canScrollTabsRight=ref(false)
+function measureWorkspaceTabs(){const strip=workspaceTabStrip.value;if(!strip)return;tabOverflow.value=strip.scrollWidth>strip.clientWidth+1;canScrollTabsLeft.value=strip.scrollLeft>1;canScrollTabsRight.value=strip.scrollLeft+strip.clientWidth<strip.scrollWidth-1}
+function scrollWorkspaceTabs(direction:number){const strip=workspaceTabStrip.value;if(strip)strip.scrollBy({left:direction*Math.max(100,strip.clientWidth*.7),behavior:'smooth'})}
+function wheelWorkspaceTabs(event:WheelEvent){
+ const strip=workspaceTabStrip.value;if(!strip||event.ctrlKey||event.metaKey)return
+ const delta=(event.deltaX||event.deltaY)*(event.deltaMode===1?16:event.deltaMode===2?strip.clientWidth:1),previous=strip.scrollLeft
+ strip.scrollLeft=Math.max(0,Math.min(strip.scrollWidth-strip.clientWidth,previous+delta))
+ if(strip.scrollLeft!==previous){event.preventDefault();event.stopPropagation();closeMenus();measureWorkspaceTabs()}
+}
+watch(workspaceTabStrip,(strip,_,cleanup)=>{if(!strip)return;const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(measureWorkspaceTabs);observer?.observe(strip);window.addEventListener('resize',measureWorkspaceTabs);measureWorkspaceTabs();cleanup(()=>{observer?.disconnect();window.removeEventListener('resize',measureWorkspaceTabs)})},{flush:'post'})
+watch(()=>workspaceTabs.value.map(tab=>[tab.id,tab.title,tab.dirty]),()=>nextTick(measureWorkspaceTabs),{flush:'post'})
 let querySequence=0
 function activateWorkspaceTab(id:string,focusTab=false){activeWorkspaceTab.value=id;nextTick(()=>{const tab=document.getElementById('workspace-tab-'+id);tab?.scrollIntoView?.({block:'nearest',inline:'nearest'});if(focusTab)tab?.focus();else if(id!=='objects')document.getElementById('workspace-panel-'+id)?.querySelector<HTMLTextAreaElement>('textarea')?.focus()})}
 function createQueryTab(profile:Profile,database:string,table?:string){
  const tab:WorkspaceDocument={kind:'query',id:crypto.randomUUID(),title:'查询 '+(++querySequence),profile:{...profile},database,initialSQL:mysqlFamily(profile)?(table?'SELECT * FROM '+quoteIdentifier(table)+' LIMIT 1000;':''):(table?treeObjects[treeKey(profile.id,database,'tables')]?.find(o=>o.name===table)?.query??defaultQuery(profile):defaultQuery(profile)),dirty:false}
  workspaceTabs.value.push(tab);activateWorkspaceTab(tab.id)
 }
-function removeWorkspaceTab(id:string){const index=workspaceTabs.value.findIndex(tab=>tab.id===id);if(index<0)return;const active=activeWorkspaceTab.value===id;workspaceTabs.value.splice(index,1);if(active)activateWorkspaceTab(workspaceTabs.value[index]?.id??workspaceTabs.value[index-1]?.id??'objects',true)}
+function removeWorkspaceTabs(ids:string[]){
+ const closing=new Set(ids),old=workspaceTabs.value,index=old.findIndex(tab=>tab.id===activeWorkspaceTab.value)
+ workspaceTabs.value=old.filter(tab=>!closing.has(tab.id))
+ if(closing.has(activeWorkspaceTab.value)){const next=old.slice(index+1).find(tab=>!closing.has(tab.id))??old.slice(0,index).reverse().find(tab=>!closing.has(tab.id));activateWorkspaceTab(next?.id??'objects',true)}
+}
+function removeWorkspaceTab(id:string){removeWorkspaceTabs([id])}
+function closeWorkspaceTabs(mode:'others'|'all'|'current',target:string){
+ if(target!=='objects'&&!workspaceTabs.value.some(tab=>tab.id===target))return
+ if(mode==='current'){if(target!=='objects')closeWorkspaceTab(target);return}
+ const tabs=workspaceTabs.value.filter(tab=>mode==='all'||tab.id!==target),ids=tabs.map(tab=>tab.id)
+ if(!tabs.length)return
+ if(tabs.some(tab=>tab.dirty||tab.busy))ask(mode==='all'?'关闭所有标签？':'关闭其它标签？','将关闭 '+tabs.length+' 个标签页，其中有未保存内容、未提交事务或正在执行的操作。继续将放弃草稿、取消请求并请求回滚未提交的表事务；已提交操作不会回滚。','关闭标签',()=>removeWorkspaceTabs(ids),true,tabs.map(tab=>tab.title+' · '+tab.profile.name+' / '+tab.database))
+ else removeWorkspaceTabs(ids)
+}
 const queryDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'query'}>=>tab.kind==='query'))
 const consoleDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'console'}>=>tab.kind==='console'))
 function createConsoleTab(profile:Profile,database:string){const tab:WorkspaceDocument={kind:'console',id:crypto.randomUUID(),title:profile.name+' - 命令行界面',profile:{...profile},database,dirty:false};workspaceTabs.value.push(tab);activateWorkspaceTab(tab.id)}
@@ -109,7 +133,7 @@ const designDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extra
 function openDesignTab(profile:Profile,database:string,table?:string){if(!mysqlFamily(profile))return;closeMenus();if(!sessions[profile.id]){showNavigationError('请先打开连接');return}let tab=table?workspaceTabs.value.find(t=>t.kind==='design'&&t.profile.id===profile.id&&t.database===database&&t.table===table):undefined;if(!tab){tab={kind:'design',id:crypto.randomUUID(),title:table?table+' - 设计':'无标题 - 表',profile:{...profile},database,table,dirty:false};workspaceTabs.value.push(tab)}activateWorkspaceTab(tab.id)}
 async function designSaved(tab:Extract<WorkspaceDocument,{kind:'design'}>,name:string){tab.table=name;tab.title=name+' - 设计';try{const session=sessions[tab.profile.id]?.connectedAt,request=objectRequest,result=await api.ListObjects(tab.profile.id,tab.database,'tables');if(sessions[tab.profile.id]?.connectedAt!==session)return;treeObjects[treeKey(tab.profile.id,tab.database,'tables')]=result.objects;if(request===objectRequest&&selectedID.value===tab.profile.id&&selectedDatabase.value===tab.database&&category.value==='tables'){objects.value=result.objects;truncated.value=result.truncated;clearDDL()}}catch(e){showNavigationError('结构已保存，但表列表刷新失败：'+errorText(e))}}
 const tableDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'table'}>=>tab.kind==='table'))
-function closeWorkspaceTab(id:string){const tab=workspaceTabs.value.find(tab=>tab.id===id);if(tab?.kind==='design'&&tab.dirty){ask('关闭设计并放弃修改？','当前表设计有未保存的修改，关闭将丢弃设计草稿并取消请求，已完成的结构变更不会回滚。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='table'&&tab.dirty){ask('关闭表并放弃修改？','当前表有未保存记录或尚未结束的事务，关闭将放弃草稿并请求回滚未提交事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='console'&&tab.dirty){ask('关闭命令行界面？','当前有尚未执行的输入或正在执行的命令。关闭将丢弃输入并取消客户端请求，已提交操作不会自动回滚。','关闭命令行',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='query'&&tab.dirty){ask('关闭查询并放弃修改？','关闭将放弃 SQL 和结果数据草稿，并请求回滚未提交的结果事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}removeWorkspaceTab(id)}
+function closeWorkspaceTab(id:string){const tab=workspaceTabs.value.find(tab=>tab.id===id);if(tab?.kind==='design'&&tab.dirty){ask('关闭设计并放弃修改？','当前表设计有未保存的修改，关闭将丢弃设计草稿并取消请求，已完成的结构变更不会回滚。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='table'&&(tab.dirty||tab.busy)){ask('关闭表并放弃修改？','当前表有未保存记录或尚未结束的事务，关闭将放弃草稿并请求回滚未提交事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='console'&&tab.dirty){ask('关闭命令行界面？','当前有尚未执行的输入或正在执行的命令。关闭将丢弃输入并取消客户端请求，已提交操作不会自动回滚。','关闭命令行',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='query'&&tab.dirty){ask('关闭查询并放弃修改？','关闭将放弃 SQL 和结果数据草稿，并请求回滚未提交的结果事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}removeWorkspaceTab(id)}
 function openTableTab(profile:Profile,database:string,table:string,section:TableSection='data'){
  if(!mysqlFamily(profile)){createQueryTab(profile,database,table);return}
  closeMenus();if(!sessions[profile.id]){showNavigationError('请先打开连接');return}
@@ -119,6 +143,7 @@ function openTableTab(profile:Profile,database:string,table:string,section:Table
  rootExpanded.value=true;if(profile.groupId)expandedGroups.add(profile.groupId);expandedConnections.add(profile.id);expandedDatabases.add(profile.id+'/'+database);expandedCategories.add(treeKey(profile.id,database,'tables'));expandedTables.add(treeKey(profile.id,database,table));activateWorkspaceTab(tab.id)
 }
 function workspaceTabKeys(event:KeyboardEvent,id:string){
+ if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){event.preventDefault();const box=(event.currentTarget as HTMLElement).getBoundingClientRect();contextForTab(new MouseEvent('contextmenu',{clientX:box.left,clientY:box.bottom}),id);return}
  if(event.key==='Delete'&&id!=='objects'){event.preventDefault();closeWorkspaceTab(id);return}
  if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return
  event.preventDefault();const ids=['objects',...workspaceTabs.value.map(tab=>tab.id)],index=ids.indexOf(id)
@@ -499,7 +524,7 @@ function passwordChanged(){form.passwordAction='replace';clearFeedback()}
 function forgetPassword(){form.password='';form.sshPassword='';form.sshKeyPassphrase='';form.httpToken='';form.passwordAction='forget';form.sshPasswordAction='replace';form.sshKeyPassphraseAction='replace';form.httpTokenAction='replace';form.rememberPassword=false;form.hasPassword=false}
 async function chooseCA(){try{const path=await api.SelectCAFile();if(path)form.caPath=path}catch(e){testError.value=errorText(e)}}
 async function chooseSSHKey(){try{const path=await api.SelectSSHKey();if(path)form.sshKeyPath=path}catch(error){testError.value=errorText(error)}}
-function showContext(e:MouseEvent,kind:'root'|'group'|'connection'|'database'|'table'|'table-blank',fromObjectList=false){
+function showContext(e:MouseEvent,kind:typeof contextMenu.kind,fromObjectList=false){
  if(busy.value||dialogOpen.value||groupDialogOpen.value)return
  navigationError.value='';contextSubmenu.value='';contextMenu.fromObjectList=fromObjectList;contextMenu.kind=kind;contextMenu.open=true;menu.value=''
  const items=contextItems(),groups=items.filter((item,index)=>index>0&&item.group!==items[index-1]?.group).length
@@ -509,6 +534,7 @@ function showContext(e:MouseEvent,kind:'root'|'group'|'connection'|'database'|'t
 function contextFor(e:MouseEvent,p:Profile){selectProfile(p);showContext(e,'connection')}
 function contextForRoot(e:MouseEvent){selectRoot();showContext(e,'root')}
 function contextForGroup(e:MouseEvent,id:string){selectConnectionGroup(id);showContext(e,'group')}
+function contextForTab(e:MouseEvent,id:string){contextMenu.tabID=id;showContext(e,'tab')}
 function contextForDatabase(e:MouseEvent,p:Profile,database:string){selectDatabaseInfo(p,database);contextMenu.database=database;contextMenu.connectionID=p.id;showContext(e,'database')}
 function contextForWorkspaceRow(e:MouseEvent,row:WorkspaceRow){if(row.object?.kind==='tables'&&selected.value){if(!workspaceRowSelected(row))selectWorkspaceRow(row);contextMenu.table=row.name;contextMenu.database=selectedDatabase.value;contextMenu.connectionID=selected.value.id;showContext(e,'table',true);return}if(row.database&&selected.value)contextForDatabase(e,selected.value,row.database)}
 function contextForObjectBlank(event:MouseEvent){
@@ -523,13 +549,11 @@ function clearClosedDatabaseState(p:Profile,database:string){
 function closeDatabase(p:Profile,database:string,deleted=false){
  const matches=(tab:WorkspaceDocument)=>tab.profile.id===p.id&&tab.database===database
  const finish=()=>{
-  const old=workspaceTabs.value,index=old.findIndex(tab=>tab.id===activeWorkspaceTab.value),closingActive=index>=0&&matches(old[index]!)
-  workspaceTabs.value=old.filter(tab=>!matches(tab));clearClosedDatabaseState(p,database)
-  if(closingActive){const next=old.slice(index+1).find(tab=>!matches(tab))??old.slice(0,index).reverse().find(tab=>!matches(tab));activateWorkspaceTab(next?.id??'objects',true)}
+  removeWorkspaceTabs(workspaceTabs.value.filter(matches).map(tab=>tab.id));clearClosedDatabaseState(p,database)
  }
  const tabs=workspaceTabs.value.filter(matches)
  if(deleted)clearClosedDatabaseState(p,database)
- if(tabs.some(tab=>tab.dirty))ask('关闭数据库“'+database+'”及其标签页？',(deleted?'数据库已从服务器删除。':'')+'将关闭连接“'+p.name+'”中此数据库对应的 '+tabs.length+' 个标签页，其中有未保存内容、未提交事务或正在执行的操作。继续将放弃草稿、取消请求并请求回滚未提交的表事务；已提交操作不会回滚。','关闭数据库',finish,true)
+ if(tabs.some(tab=>tab.dirty||tab.busy))ask('关闭数据库“'+database+'”及其标签页？',(deleted?'数据库已从服务器删除。':'')+'将关闭连接“'+p.name+'”中此数据库对应的 '+tabs.length+' 个标签页，其中有未保存内容、未提交事务或正在执行的操作。继续将放弃草稿、取消请求并请求回滚未提交的表事务；已提交操作不会回滚。','关闭数据库',finish,true)
  else finish()
 }
 function closeDatabaseTool(){databaseTool.value=null;nextTick(()=>document.querySelector<HTMLElement>('.tree-row.selected')?.focus())}
@@ -546,6 +570,10 @@ async function databaseChanged(operation:string,name:string){
  catch(e){showNavigationError(errorText(e))}
 }
 function contextItems():MenuItem[]{
+ if(contextMenu.kind==='tab'){
+  const id=contextMenu.tabID
+  return [{label:'关闭其它标签',disabled:!workspaceTabs.value.some(tab=>tab.id!==id),action:()=>closeWorkspaceTabs('others',id)},{label:'关闭所有标签',disabled:!workspaceTabs.value.length,action:()=>closeWorkspaceTabs('all',id)},{label:'关闭当前标签',disabled:id==='objects'||!workspaceTabs.value.some(tab=>tab.id===id),action:()=>closeWorkspaceTabs('current',id)}]
+ }
  if(contextMenu.kind==='table-blank'){
   const p=profiles.value.find(p=>p.id===contextMenu.connectionID),db=contextMenu.database;if(!p)return []
   if(!mysqlFamily(p))return [{label:'新建查询',group:'query',action:()=>createQueryTab(p,db)},{label:'刷新',group:'refresh',action:()=>void refreshTableList(p,db)}]
@@ -725,12 +753,16 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
         <div v-if="showSidebar" class="pane-splitter" role="separator" aria-label="调整导航窗格宽度" aria-orientation="vertical" tabindex="0" :aria-valuenow="leftWidth" aria-valuemin="170" aria-valuemax="400" @pointerdown="startResize($event,'left')" @keydown="resizeKeys($event,'left')"></div>
         <main class="object-pane">
           <div class="object-tabs">
-           <div class="object-tab-strip" role="tablist" aria-label="工作区标签页">
-            <button id="workspace-tab-objects" class="object-tab" :class="{active:activeWorkspaceTab==='objects'}" role="tab" :aria-selected="activeWorkspaceTab==='objects'" aria-controls="workspace-panel-objects" :tabindex="activeWorkspaceTab==='objects'?0:-1" @click="activateWorkspaceTab('objects')" @keydown="workspaceTabKeys($event,'objects')"><FolderOpen :size="14"/>对象</button>
-            <div v-for="tab in workspaceTabs" :key="tab.id" class="query-workspace-tab" :class="{active:activeWorkspaceTab===tab.id}" role="presentation">
+           <div class="object-tab-navigation">
+           <button v-if="tabOverflow" class="workspace-tab-scroll" :disabled="!canScrollTabsLeft" aria-label="向左滚动标签" title="向左滚动标签" @click="scrollWorkspaceTabs(-1)"><ChevronLeft :size="14"/></button>
+           <div ref="workspaceTabStrip" class="object-tab-strip" role="tablist" aria-label="工作区标签页" @wheel="wheelWorkspaceTabs" @scroll="measureWorkspaceTabs();closeMenus()">
+            <button id="workspace-tab-objects" class="object-tab" :class="{active:activeWorkspaceTab==='objects'}" role="tab" :aria-selected="activeWorkspaceTab==='objects'" aria-controls="workspace-panel-objects" :tabindex="activeWorkspaceTab==='objects'?0:-1" @click="activateWorkspaceTab('objects')" @contextmenu.prevent.stop="contextForTab($event,'objects')" @keydown="workspaceTabKeys($event,'objects')"><FolderOpen :size="14"/>对象</button>
+            <div v-for="tab in workspaceTabs" :key="tab.id" class="query-workspace-tab" :class="{active:activeWorkspaceTab===tab.id}" role="presentation" @contextmenu.prevent.stop="contextForTab($event,tab.id)">
              <button :id="'workspace-tab-'+tab.id" class="object-tab query-tab-button" :class="{active:activeWorkspaceTab===tab.id}" role="tab" :aria-selected="activeWorkspaceTab===tab.id" :aria-controls="'workspace-panel-'+tab.id" :tabindex="activeWorkspaceTab===tab.id?0:-1" :title="tab.title+' · '+tab.profile.name+' / '+tab.database" @click="activateWorkspaceTab(tab.id)" @keydown="workspaceTabKeys($event,tab.id)"><component :is="tab.kind==='table'?Table2:tab.kind==='design'?Pencil:tab.kind==='console'?SquareTerminal:FileCode2" :size="14"/><span>{{tab.title}}{{tab.dirty?' *':''}}</span></button>
              <button class="query-tab-close" :tabindex="activeWorkspaceTab===tab.id?0:-1" :aria-label="'关闭'+tab.title" :title="'关闭'+tab.title" @click.stop="closeWorkspaceTab(tab.id)"><X :size="12"/></button>
             </div>
+           </div>
+           <button v-if="tabOverflow" class="workspace-tab-scroll" :disabled="!canScrollTabsRight" aria-label="向右滚动标签" title="向右滚动标签" @click="scrollWorkspaceTabs(1)"><ChevronRight :size="14"/></button>
            </div>
            <div class="object-location"><template v-if="activeDocument"><span>{{activeDocument.profile.name}}</span><ChevronRight :size="11"/><span>{{activeDocument.database}}</span></template><template v-else><span v-if="selectedConnectionGroup">{{selectedConnectionGroup.name}}</span><ChevronRight v-if="selectedConnectionGroup&&selected" :size="11"/><span v-if="selected">{{selected.name}}</span><ChevronRight v-if="selectedDatabase" :size="11"/><span v-if="selectedDatabase">{{selectedDatabase}}</span></template></div>
            <button v-if="activeWorkspaceTab==='objects'" class="tiny-button info-toggle" :class="{pressed:showInformation}" aria-label="切换信息窗格" :aria-pressed="showInformation" @click="showInformation=!showInformation"><Info :size="14"/></button>
@@ -771,7 +803,7 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
     <ConnectionTypePicker v-if="!nativeWindows&&typePickerOpen" :recent="recentTypes" @choose="chooseConnectionType" @cancel="cancelTypePicker"/>
     <ConnectionDialog v-if="!nativeWindows&&dialogOpen" ref="dialogRef" :inert="confirm.open||undefined" :model="form" :groups="connectionGroups" :editing="!!editingID" :connect-on-save="connectOnSave" :busy="busy" :errors="errors" :result="testResult" :error="testError" :fatal="!!fatalError||!desktop" @save="saveDialog" @cancel="cancelDialog" @test="testConnection" @password="passwordChanged" @forget="forgetPassword" @choose-c-a="chooseCA" @choose-ssh-key="chooseSSHKey"/>
     <GroupDialog v-if="!nativeWindows&&groupDialogOpen" :model="groupForm" :groups="connectionGroups" :busy="!!busy" :error="groupError" @save="saveGroupDialog" @cancel="closeGroupDialog"/>
-    <div v-if="contextMenu.open" ref="contextMenuRef" class="connection-context-menu menu-popup" role="menu" :style="{left:contextMenu.x+'px',top:contextMenu.y+'px'}" @click.stop @keydown="contextKeys"><template v-for="(item,index) in contextMenuItems" :key="item.label"><div v-if="index>0&&item.group!==contextMenuItems[index-1]?.group" class="context-menu-separator" role="separator"></div><div v-if="item.children" class="context-submenu-group" @mouseleave="contextSubmenu=''"><button data-context-main :data-context-submenu="item.label" role="menuitem" aria-haspopup="menu" :aria-expanded="contextSubmenu===item.label" :disabled="item.disabled" @mouseenter="openContextSubmenu(item,$event.currentTarget as HTMLElement)" @click="openContextSubmenu(item,$event.currentTarget as HTMLElement,true)">{{item.label}}<ChevronRight :size="12"/></button><div v-if="contextSubmenu===item.label" class="context-submenu menu-popup" role="menu" :aria-label="item.label" :style="contextSubmenuStyle"><button v-for="child in item.children" :key="child.label" role="menuitem" :disabled="child.disabled" @click="invoke(child)">{{child.label}}</button></div></div><button v-else data-context-main role="menuitem" :disabled="item.disabled" :class="{danger:item.danger}" @mouseenter="contextSubmenu=''" @click="invoke(item)">{{item.label}}<kbd>{{item.shortcut}}</kbd></button></template></div>
+    <div v-if="contextMenu.open" ref="contextMenuRef" class="connection-context-menu menu-popup" role="menu" :aria-label="contextMenu.kind==='tab'?'标签操作':undefined" :style="{left:contextMenu.x+'px',top:contextMenu.y+'px'}" @click.stop @keydown="contextKeys"><template v-for="(item,index) in contextMenuItems" :key="item.label"><div v-if="index>0&&item.group!==contextMenuItems[index-1]?.group" class="context-menu-separator" role="separator"></div><div v-if="item.children" class="context-submenu-group" @mouseleave="contextSubmenu=''"><button data-context-main :data-context-submenu="item.label" role="menuitem" aria-haspopup="menu" :aria-expanded="contextSubmenu===item.label" :disabled="item.disabled" @mouseenter="openContextSubmenu(item,$event.currentTarget as HTMLElement)" @click="openContextSubmenu(item,$event.currentTarget as HTMLElement,true)">{{item.label}}<ChevronRight :size="12"/></button><div v-if="contextSubmenu===item.label" class="context-submenu menu-popup" role="menu" :aria-label="item.label" :style="contextSubmenuStyle"><button v-for="child in item.children" :key="child.label" role="menuitem" :disabled="child.disabled" @click="invoke(child)">{{child.label}}</button></div></div><button v-else data-context-main role="menuitem" :disabled="item.disabled" :class="{danger:item.danger}" @mouseenter="contextSubmenu=''" @click="invoke(item)">{{item.label}}<kbd>{{item.shortcut}}</kbd></button></template></div>
     <ConfirmationDialog v-if="!nativeWindows&&confirm.open" :title="confirm.title" :body="confirm.body" :label="confirm.label" :items="confirm.items" @cancel="cancelConfirm" @accept="acceptConfirm"/>
     <ConfirmationDialog v-if="!nativeWindows&&detailDialog" v-bind="detailDialog" label="关闭" notice @cancel="detailDialog=undefined" @accept="detailDialog=undefined"/>
     <CellValueDialog v-if="!nativeWindows&&cellValuePicker" v-bind="cellValuePicker" @apply="applyCellValue" @cancel="cellValuePicker=undefined"/>

@@ -20,6 +20,8 @@ Closing a database closes its related table, design, query and console tabs afte
 
 The table context menu offers **清空表 (Empty table)**. After confirmation it removes all records and resets auto-increment while retaining the schema. This operation cannot be rolled back and does not disable foreign key checks. Resolve outstanding changes, tasks and transactions on the connection first. Matching open data tabs and editable query results refresh without closing their tabs.
 
+Right-click a workspace tab to close other tabs, all tabs or that tab. The **对象 (Objects)** tab is always retained. A bulk close asks once when unsaved work is present; cancel keeps all content. Use the mouse wheel, touchpad or arrow buttons to scroll overflowing tabs horizontally.
+
 ## Edit table data
 
 Grid view is the default. Use the icons after the pagination information to switch to form view. Data pages contain up to 1,000 records; scrolling is virtualized. Drag column boundaries to resize; widths/visibility are remembered for that connection, database and table.
