@@ -2,7 +2,7 @@
 
 **English** · [简体中文](data-transfer.zh-CN.md) · [Documentation](README.md)
 
-Version **0.0.1**. These wizards currently apply to MySQL/MariaDB tables.
+Version **0.1.0**. These wizards currently apply to MySQL/MariaDB tables.
 
 | Format | Read/write behavior | Requirement |
 | --- | --- | --- |

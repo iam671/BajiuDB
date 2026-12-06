@@ -38,18 +38,18 @@ Windows PowerShell 中，在仓库根目录执行：
 
 `build.ps1` 安装/构建前端，生成 Windows 图标、版本和 manifest，再编译生产 EXE，无需全局安装 Wails CLI。`package.ps1` 加入 Markdown 指南、本地图片、隧道脚本、项目许可证、第三方许可及 MySQL 驱动源码，并检查包内 EXE 哈希。
 
-**0.0.1** 的输出名称：
+**0.1.0** 的输出名称：
 
 ```text
 build/bin/BajiuDB.exe
-dist/BajiuDB-0.0.1-windows-x64/
-dist/BajiuDB-0.0.1-windows-x64.zip
-dist/BajiuDB-0.0.1-windows-x64.sha256
+dist/BajiuDB-0.1.0-windows-x64/
+dist/BajiuDB-0.1.0-windows-x64.zip
+dist/BajiuDB-0.1.0-windows-x64.sha256
 ```
 
 打包中间产物可使用 `BajiuDB-package.exe`。成功构建后覆盖同版本固定发布包，不累积日期副本；正在运行的旧程序会保留，需关闭后再打开新版。连接配置不属于构建产物，不得随清理删除。
 
-维护者明确要求升级前，产品版本保持 0.0.1；`wails.json`、前端包元数据及锁文件必须一致。
+维护者明确要求升级前，产品版本保持 0.1.0；`wails.json`、前端包元数据及锁文件必须一致。
 
 ## 检查
 

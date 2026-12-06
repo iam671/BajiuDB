@@ -11,7 +11,7 @@ Built with Go + Wails + Vue and the system WebView.
 
 [GitHub](https://github.com/iam671/BajiuDB) · [Gitee](https://gitee.com/sixeventy-one/bajiu-db) · [Documentation](docs/README.md) · [Report an issue](https://github.com/iam671/BajiuDB/issues) · [Support development](#support-development)
 
-![Version](https://img.shields.io/badge/version-0.0.1-1685d1)
+![Version](https://img.shields.io/badge/version-0.1.0-1685d1)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2b8a57)](LICENSE)
 ![Stack](https://img.shields.io/badge/Go-Wails-Vue-475569)
 
@@ -26,7 +26,7 @@ Bajiu DB is an open-source desktop database manager focused on everyday work: or
 - **A familiar workspace.** Connection groups on the left, closable working tabs in the center, and object information and DDL on the right.
 - **Local configuration.** Save passwords in the system credential store. The application has no built-in cloud synchronization, telemetry or automatic updates.
 
-Current version: **0.0.1**. The interface is currently in Simplified Chinese. Documentation is available in English and Chinese. Windows x64 packages and experimental Linux/macOS cross-builds are available; Linux/macOS desktop behavior still needs native validation. See [release builds](docs/builds.md).
+Current development version: **0.1.0** (not yet released). The latest published release is **v0.0.1**. The interface is currently in Simplified Chinese. Documentation is available in English and Chinese. Windows x64 packages and experimental Linux/macOS cross-builds are available; Linux/macOS desktop behavior still needs native validation. See [release builds](docs/builds.md).
 
 ## Screenshots
 

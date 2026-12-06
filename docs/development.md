@@ -38,18 +38,18 @@ On Windows PowerShell, from the repository root:
 
 `build.ps1` runs npm CI/build, generates Windows icon/version/manifest resources and builds the production EXE. It does not need a global Wails CLI. `package.ps1` adds Markdown guides, local assets, tunnel scripts, the project license, third-party notices/licenses and the MySQL driver source archive, then validates the packaged executable checksum.
 
-Output names for **0.0.1**:
+Output names for **0.1.0**:
 
 ```text
 build/bin/BajiuDB.exe
-dist/BajiuDB-0.0.1-windows-x64/
-dist/BajiuDB-0.0.1-windows-x64.zip
-dist/BajiuDB-0.0.1-windows-x64.sha256
+dist/BajiuDB-0.1.0-windows-x64/
+dist/BajiuDB-0.1.0-windows-x64.zip
+dist/BajiuDB-0.1.0-windows-x64.sha256
 ```
 
 Packaging may use `BajiuDB-package.exe` as an intermediate build output. A successful rebuild replaces the same-version release rather than accumulating dated copies. A running old application is left open; close it before starting the new release. Connection configuration is not build output and must not be deleted.
 
-Keep the product version at 0.0.1 until the maintainer explicitly requests an increase. `wails.json`, frontend package metadata and its lockfile must agree.
+Keep the product version at 0.1.0 until the maintainer explicitly requests an increase. `wails.json`, frontend package metadata and its lockfile must agree.
 
 ## Checks
 

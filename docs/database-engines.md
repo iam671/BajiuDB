@@ -2,7 +2,7 @@
 
 **English** · [简体中文](database-engines.zh-CN.md) · [Documentation](README.md)
 
-Version **0.0.1**. New connections start with an engine picker, search and recent types. Choosing an engine opens fixed-type settings; editing a saved connection cannot change its type. Older profiles without a type load as MySQL. Connections support testing, saving, opening, closing and grouping.
+Version **0.1.0**. New connections start with an engine picker, search and recent types. Choosing an engine opens fixed-type settings; editing a saved connection cannot change its type. Older profiles without a type load as MySQL. Connections support testing, saving, opening, closing and grouping.
 
 | Engine | Default port / database | Objects and queries | Current connection scope |
 | --- | --- | --- | --- |

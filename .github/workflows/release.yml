@@ -1,17 +1,22 @@
 name: Publish desktop release
-run-name: Publish Bajiu DB v0.0.1
+run-name: Publish Bajiu DB ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag
+        required: true
+        default: v0.1.0
+        type: string
   push:
-    branches: [main]
-    paths: [.github/workflows/release.yml]
+    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-v0.0.1
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -25,16 +30,21 @@ jobs:
         shell: pwsh
         working-directory: source
     env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
       GOMAXPROCS: '2'
       GOFLAGS: '-p=2'
       GOTOOLCHAIN: local
       npm_config_audit: 'false'
       npm_config_fund: 'false'
     steps:
+      - name: Validate release tag
+        working-directory: ${{ github.workspace }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a vX.Y.Z release tag.' }
       - name: Check out the immutable release tag
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: refs/tags/v0.0.1
+          ref: refs/tags/${{ env.RELEASE_TAG }}
           path: source
           persist-credentials: false
       - name: Set up Go
@@ -54,6 +64,8 @@ jobs:
           python-version: '3.13'
       - name: Build five desktop packages
         run: |
+          $version = (Get-Content -LiteralPath wails.json -Raw | ConvertFrom-Json).info.productVersion
+          if ($env:RELEASE_TAG -ne "v$version") { throw 'Release tag and product version differ.' }
           ./scripts/package-all.ps1
       - name: Validate and publish release attachments
         env:
@@ -61,12 +73,15 @@ jobs:
           RELEASE_REPOSITORY: ${{ github.repository }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath wails.json -Raw | ConvertFrom-Json).info.productVersion
+          if ($env:RELEASE_TAG -ne "v$version") { throw 'Release tag and product version differ.' }
+          $title = "Bajiu DB $env:RELEASE_TAG"
           $targets = @('windows-x64.zip', 'linux-x64.tar.gz', 'linux-arm64.tar.gz', 'macos-x64.zip', 'macos-arm64.zip')
           $assets = @()
           foreach ($target in $targets) {
-            $archive = Join-Path $PWD "dist/BajiuDB-0.0.1-$target"
+            $archive = Join-Path $PWD "dist/BajiuDB-$version-$target"
             $stem = $target -replace '\.(?:tar\.gz|zip)$', ''
-            $checksum = Join-Path $PWD "dist/BajiuDB-0.0.1-$stem.sha256"
+            $checksum = Join-Path $PWD "dist/BajiuDB-$version-$stem.sha256"
             $expected = ((Get-Content -LiteralPath $checksum -Raw) -split '\s+')[0]
             if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
               throw "Archive checksum mismatch: $target"
@@ -74,8 +89,8 @@ jobs:
             $assets += $archive, $checksum
           }
           $notes = Join-Path $env:RUNNER_TEMP 'bajiu-release-notes.md'
-          @'
-          ## Bajiu DB v0.0.1
+          $body = @'
+          ## Bajiu DB __RELEASE_TAG__
 
           轻量级桌面数据库管理工具，基于 Go + Wails + Vue。
 
@@ -92,15 +107,16 @@ jobs:
           **运行条件：** Windows 需要 WebView2；Linux 需要 GTK4、WebKitGTK 6.0。Linux/macOS 是 Wails 实验性 purego 交叉编译包，尚未实机运行验证；Mac .app 未做 Apple Developer ID 签名或公证。
 
           **English:** A lightweight desktop database manager built with Go, Wails and Vue. Eight engines share connection management; full table editing/design and transfer tools currently target MySQL/MariaDB. Linux/macOS packages are experimental purego cross-builds, not native runtime-verified releases. Linux requires GTK4/WebKitGTK 6.0; Mac bundles have no Developer ID signature or notarization. Verify the archive against its matching `.sha256` file.
-          '@ | Set-Content -LiteralPath $notes -Encoding utf8NoBOM
-          & gh release view v0.0.1 --repo $env:RELEASE_REPOSITORY --json tagName *> $null
+          '@
+          $body.Replace('__RELEASE_TAG__', $env:RELEASE_TAG) | Set-Content -LiteralPath $notes -Encoding utf8NoBOM
+          & gh release view $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --json tagName *> $null
           if ($LASTEXITCODE -ne 0) {
-            & gh release create v0.0.1 --repo $env:RELEASE_REPOSITORY --verify-tag --draft --title 'Bajiu DB v0.0.1' --notes-file $notes
+            & gh release create $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --verify-tag --draft --title $title --notes-file $notes
             if ($LASTEXITCODE -ne 0) { throw 'Release draft creation failed.' }
           }
-          & gh release upload v0.0.1 @assets --repo $env:RELEASE_REPOSITORY --clobber
+          & gh release upload $env:RELEASE_TAG @assets --repo $env:RELEASE_REPOSITORY --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Release attachment upload failed; release remains a draft if newly created.' }
-          & gh release edit v0.0.1 --repo $env:RELEASE_REPOSITORY --title 'Bajiu DB v0.0.1' --notes-file $notes --draft=false
+          & gh release edit $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --title $title --notes-file $notes --draft=false
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed.' }
-          & gh release view v0.0.1 --repo $env:RELEASE_REPOSITORY --json url,tagName,isDraft,assets
+          & gh release view $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --json url,tagName,isDraft,assets
           if ($LASTEXITCODE -ne 0) { throw 'Published release verification failed.' }

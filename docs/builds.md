@@ -2,7 +2,7 @@
 
 **English** · [简体中文](builds.zh-CN.md) · [Documentation](README.md)
 
-Version **0.0.1** is available as these build targets. A successful cross-compilation is not a native desktop runtime test.
+The latest published version, **v0.0.1**, has the build targets below. Current development is **v0.1.0**; its packages have not yet been published, and future package names will use `BajiuDB-0.1.0-<platform>-<cpu>`. A successful cross-compilation is not a native desktop runtime test.
 
 | Platform | CPU | Archive | Status |
 | --- | --- | --- | --- |

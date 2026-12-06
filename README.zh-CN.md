@@ -11,7 +11,7 @@
 
 [GitHub](https://github.com/iam671/BajiuDB) · [Gitee](https://gitee.com/sixeventy-one/bajiu-db) · [使用文档](docs/README.zh-CN.md) · [问题反馈](https://github.com/iam671/BajiuDB/issues) · [支持开发](#支持开发)
 
-![版本](https://img.shields.io/badge/version-0.0.1-1685d1)
+![版本](https://img.shields.io/badge/version-0.1.0-1685d1)
 [![许可证](https://img.shields.io/badge/license-Apache--2.0-2b8a57)](LICENSE)
 ![技术栈](https://img.shields.io/badge/Go-Wails-Vue-475569)
 
@@ -26,7 +26,7 @@ Bajiu DB 是一款开源桌面数据库管理工具，专注连接、查询、�
 - **清晰的工作布局**：左侧连接分组，中间可关闭工作标签，右侧对象信息与 DDL，减少来回切换。
 - **配置保存在本机**：密码交给系统凭据库，不提供内置云同步、遥测或自动更新。
 
-当前版本为 **0.0.1**，应用界面为简体中文，文档提供中英文版本。已提供 Windows x64 发布包及实验性 Linux/macOS 交叉编译包；Linux/macOS 桌面运行仍需在目标系统验证，详见[发布构建](docs/builds.zh-CN.md)。
+当前开发版本为 **0.1.0**（尚未发布），最近发布版本为 **v0.0.1**。应用界面为简体中文，文档提供中英文版本。已提供 Windows x64 发布包及实验性 Linux/macOS 交叉编译包；Linux/macOS 桌面运行仍需在目标系统验证，详见[发布构建](docs/builds.zh-CN.md)。
 
 ## 界面截图
 
