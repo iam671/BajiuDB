@@ -19,7 +19,7 @@ it('keeps mixed AND/OR inside the original query scope, with SQL precedence and 
  const sql=pageSQL('qa','items',[...columns,column('odd`name')],['id'],1,[
   {join:'AND',column:'',operator:'contains',value:''},
   {join:'OR',column:'name',operator:'equal',value},
-  {join:'OR',column:'odd`name',operator:'notNull',value:''},
+  {join:'AND',column:'odd`name',operator:'notNull',value:''},
   {join:'AND',column:'amount',operator:'greater',value:'5'},
  ],'',false,plan)
  expect(sql).toContain('WHERE (id > 100) AND ((`name`='+sqlText(value)+') OR (`odd``name` IS NOT NULL) AND (`amount`>'+sqlText('5')+')) ORDER BY')
@@ -34,6 +34,15 @@ it('keeps a search across all columns grouped with other conditions and distingu
  ],'',false)
  const anyColumn=columns.map(col=>'LOCATE('+term+',CONVERT(`'+col.name+'` USING utf8mb4))>0').join(' OR ')
  expect(sql).toContain('WHERE (('+anyColumn+') AND (`name`='+sqlText('')+') AND (`amount` IS NULL))')
+})
+it('supports exact text matching across all fields and skips empty default rows',()=>{
+ const filters=[
+  {join:'AND' as const,column:'',operator:'equal' as const,value:'beta'},
+  {join:'OR' as const,column:'',operator:'equal' as const,value:''},
+ ]
+ const sql=pageSQL('qa','items',columns,['id'],1,filters,'',false)
+ const exactMatch=columns.map(col=>'CONVERT(`'+col.name+'` USING utf8mb4)='+sqlText('beta')).join(' OR ')
+ expect(sql).toContain('WHERE (('+exactMatch+')) ORDER BY')
 })
 it.each(['SELECT DISTINCT name FROM items','SELECT count(*) FROM items','SELECT name FROM items JOIN other ON items.id=other.id','SELECT name FROM items UNION SELECT name FROM other','SELECT name FROM items WHERE id IN (SELECT id FROM other)','SELECT name FROM items WHERE sleep(1)=0','SELECT name FROM items GROUP BY name','SELECT name FROM items; DELETE FROM items','SELECT name FROM items -- comment','SELECT name FROM items WHERE name="ambiguous"',"SELECT name FROM items WHERE name='a\\b'",'SELECT name FROM items FOR UPDATE','WITH t AS (SELECT * FROM items) SELECT * FROM t','SELECT name,name FROM items','SELECT name AS n,amount AS n FROM items'])('keeps ambiguous or derived query results read-only: %s',sql=>{expect(editableQuery(sql,'qa')).toBeUndefined()})
 it('preserves integer LIMIT precision, bounds paging and rejects missing source mappings',()=>{

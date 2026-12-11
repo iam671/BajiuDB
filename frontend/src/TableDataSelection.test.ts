@@ -91,14 +91,19 @@ it('mixes AND and OR between filter rows, keeps applied conditions across pages,
  const nameFilter='(`value`='+sqlText('value-2')+')'
  const idFilter='(`id`>'+sqlText('18446744073709551600')+')'
  const upperFilter='(`id`<'+sqlText('18446744073709551607')+')'
- await enter('筛选字段','value');await enter('查询条件','等于');await enter('查询内容','value-2')
+ expect(root.querySelector<HTMLInputElement>('[aria-label="查询条件"]')?.value).toBe('等于')
+ await enter('筛选字段','value');await enter('查询内容','value-2')
  expect(root.querySelector('[aria-label="条件连接方式 1"]')).toBeNull()
  button('添加条件').click();await settle()
+ expect(root.querySelector<HTMLInputElement>('[aria-label="查询条件 2"]')?.value).toBe('等于')
+ const joinControl=root.querySelector('[aria-label="条件连接方式 1"]')!
+ expect(root.querySelector('[aria-label="查询内容"]')!.compareDocumentPosition(joinControl)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+ expect(root.querySelector('[aria-label="条件连接方式 2"]')).toBeNull()
  await enter('筛选字段 2','id');await enter('查询条件 2','大于');await enter('查询内容 2','18446744073709551600')
  button('查询').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+' AND '+idFilter+')')
- await enter('条件连接方式 2','OR');button('添加条件').click();await settle()
+ await enter('条件连接方式 1','OR');button('添加条件').click();await settle()
  await enter('筛选字段 3','id');await enter('查询条件 3','小于');await enter('查询内容 3','18446744073709551607')
- expect(root.querySelector<HTMLInputElement>('input[aria-label="条件连接方式 3"]')?.value).toBe('AND')
+ expect(root.querySelector<HTMLInputElement>('input[aria-label="条件连接方式 2"]')?.value).toBe('AND')
  button('查询').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+' OR '+idFilter+' AND '+upperFilter+')')
  await enter('查询内容','rejected');admin.mockRejectedValueOnce(new Error('filter rejected'));button('查询').click();await settle()
  expect(root.querySelector('[role="alert"]')?.textContent).toContain('filter rejected')
@@ -107,6 +112,7 @@ it('mixes AND and OR between filter rows, keeps applied conditions across pages,
  root.querySelector<HTMLButtonElement>('[aria-label="删除条件 1"]')!.click();await settle()
  button('查询').click();await settle();expect(sql()).toContain('WHERE ('+idFilter+' AND '+upperFilter+')');expect(sql()).not.toContain(nameFilter);expect(sql()).toContain('OFFSET 0;')
  button('清空').click();await settle();expect(sql()).not.toContain(' WHERE ');expect(root.querySelectorAll('.table-filter-row')).toHaveLength(1)
+ expect(root.querySelector<HTMLInputElement>('[aria-label="查询条件"]')?.value).toBe('等于')
 })
 it('rejects a stale confirmation after a session change or page refresh',async()=>{
  await mount();await click(1,{ctrlKey:true});button('删除').click();await settle();const old=confirm.mock.calls.at(-1)![0];state.sessionKey='replacement-session';await settle();await old.action();await settle();expect(deletes()).toHaveLength(0)

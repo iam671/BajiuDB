@@ -26,6 +26,11 @@ function filterConditionSQL(filter:TableFilter,columns:TableColumn[]){
   if(!filter.value)return ''
   return selected.map(column=>'LOCATE('+sqlText(filter.value)+','+readExpression(column)+')>0').join(' OR ')
  }
+ if(!filter.column&&filter.operator==='equal'){
+  if(!filter.value)return ''
+  const value=sqlText(filter.value)
+  return selected.map(column=>readExpression(column)+'='+value).join(' OR ')
+ }
  const column=filter.column&&selected[0]
  if(!column)throw new Error('请先选择筛选字段')
  if(filter.operator==='null'||filter.operator==='notNull')return qi(column.name)+(filter.operator==='null'?' IS NULL':' IS NOT NULL')
@@ -38,7 +43,11 @@ export function pageSQL(database:string,table:string,columns:TableColumn[],keys:
   const sql=filterConditionSQL(filter,columns)
   return sql?[{sql,join:filter.join}]:[]
  })
- const matching=conditions.map(({sql,join},index)=>(index?(join==='OR'?' OR ':' AND '):'')+'('+sql+')').join('')
+ // Each connector belongs to the row before it in the filter expression.
+ const matching=conditions.map(({sql},index)=>{
+  const preceding=conditions[index-1]
+  return (preceding?(preceding.join==='OR'?' OR ':' AND '):'')+'('+sql+')'
+ }).join('')
  const scope=query?queryPageScope(query,page):undefined
  const where=[scope?.where,matching].filter(Boolean).map(part=>'('+part+')').join(' AND ')
  // ORDER BY must use the native column, not the text alias in the SELECT list.

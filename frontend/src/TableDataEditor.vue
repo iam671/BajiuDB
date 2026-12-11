@@ -23,14 +23,19 @@ const selectedRows=ref(new Set<number>()),selectionAnchor=ref(-1)
 let cellBeforeEdit:CellDraft|undefined
 type CellRow=number|'new'
 let nextFilterID=0
-function emptyFilterRow():TableFilter&{id:number}{return {id:++nextFilterID,join:'AND',column:'',operator:'contains',value:''}}
+function emptyFilterRow():TableFilter&{id:number}{return {id:++nextFilterID,join:'AND',column:'',operator:'equal',value:''}}
 const filterRows=ref([emptyFilterRow()])
 const appliedFilter=ref<TableFilter[]>([])
 const filterOperators=[
  {value:'contains',label:'包含'},{value:'equal',label:'等于'},{value:'notEqual',label:'不等于'},
  {value:'greater',label:'大于'},{value:'less',label:'小于'},{value:'null',label:'为 NULL'},{value:'notNull',label:'非 NULL'},
 ] satisfies {value:TableFilter['operator'];label:string}[]
+const allFieldOperators=filterOperators.filter(option=>option.value==='equal'||option.value==='contains')
 const filterJoins=['AND','OR']
+function changeFilterColumn(filter:TableFilter,column:string){
+ filter.column=column
+ if(!column&&!allFieldOperators.some(option=>option.value===filter.operator))filter.operator='equal'
+}
 const keys=computed(()=>uniqueKey(columns.value,indexes.value)),rows=computed(()=>data.value?.rows??[]),hasNext=computed(()=>!!data.value?.truncated),dirty=computed(()=>isNew.value||JSON.stringify(draft.value)!==baseline.value)
 const keyIndexes=computed(()=>keys.value.map(name=>columns.value.findIndex(column=>column.name===name)))
 const hasRecord=computed(()=>draft.value.length===columns.value.length&&columns.value.length>0&&(isNew.value||!!original.value))
@@ -379,15 +384,15 @@ onUnmounted(()=>{disposed=true;window.clearTimeout(saveOnClickTimer);document.re
   </div>
   <div class="table-filter-conditions" role="group" aria-label="筛选条件">
    <div v-for="(filter,index) in filterRows" :key="filter.id" class="table-filter-row">
-    <SearchableSelect v-if="index>0" :id="'data-filter-join-'+instanceID+'-'+filter.id" :label="'条件连接方式 '+(index+1)"
-     :modelValue="filter.join" :options="filterJoins" :disabled="running" :allowCustom="false" @update:modelValue="filter.join=$event==='OR'?'OR':'AND'"/>
-    <span v-else aria-hidden="true"></span>
-    <SearchableSelect :id="'data-filter-column-'+instanceID+'-'+filter.id" :label="index===0?'筛选字段':'筛选字段 '+(index+1)" v-model="filter.column"
-     :options="filterColumnOptions" :disabled="running" :allowCustom="false" @change="filter.operator='contains'"/>
+    <SearchableSelect :id="'data-filter-column-'+instanceID+'-'+filter.id" :label="index===0?'筛选字段':'筛选字段 '+(index+1)" :modelValue="filter.column"
+     :options="filterColumnOptions" :disabled="running" :allowCustom="false" @update:modelValue="changeFilterColumn(filter,$event)"/>
     <SearchableSelect :id="'data-filter-operator-'+instanceID+'-'+filter.id" :label="index===0?'查询条件':'查询条件 '+(index+1)" :modelValue="filter.operator"
-     :options="filterOperators" :disabled="running||!filter.column" :allowCustom="false" @update:modelValue="filter.operator=$event as TableFilter['operator']"/>
+     :options="filter.column?filterOperators:allFieldOperators" :disabled="running" :allowCustom="false" @update:modelValue="filter.operator=$event as TableFilter['operator']"/>
     <input v-model="filter.value" :aria-label="index===0?'查询内容':'查询内容 '+(index+1)" placeholder="输入查询条件"
      :disabled="running||filter.operator==='null'||filter.operator==='notNull'" @keydown.enter.prevent="search"/>
+    <SearchableSelect v-if="index<filterRows.length-1" :id="'data-filter-join-'+instanceID+'-'+filter.id" :label="'条件连接方式 '+(index+1)"
+     :modelValue="filter.join" :options="filterJoins" :disabled="running" :allowCustom="false" @update:modelValue="filter.join=$event==='OR'?'OR':'AND'"/>
+    <span v-else aria-hidden="true"></span>
     <button class="tiny-button" :aria-label="'删除条件 '+(index+1)" title="删除条件" :disabled="running||filterRows.length===1" @click="filterRows.splice(index,1)"><X :size="13"/></button>
    </div>
   </div>
