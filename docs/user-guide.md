@@ -14,7 +14,7 @@ The examples below describe the MySQL/MariaDB management workflow. For other eng
 
 Double-click a database to load its objects. Single-click a table to select it and make its DDL available; manually select the right-hand **DDL** tab to view it. Double-click a table to open its data tab. Selecting another table in the left tree does not automatically replace an already open working tab.
 
-The object list supports Ctrl/Command multi-select, Shift ranges, select-all and drag selection. Right-click a selected table to keep that selection. Batch deletion lists the complete target table names for confirmation. Click empty space to clear the selection; right-click it for create/import/export/dictionary and related tools.
+The object list supports Ctrl/Command multi-select, Shift ranges, select-all and drag selection. Click or right-click empty space to keep the selection. Batch deletion lists the complete target table names for confirmation.
 
 Closing a database closes its related table, design, query and console tabs after any required unsaved-work confirmation. Other databases and the server connection remain open.
 
@@ -54,12 +54,14 @@ Adding fields can suggest a type/length from common names; explicit manual choic
 
 Edit multiline field comments in the **注释 (Comment)** column immediately to the right of **键 (Key)**.
 
+The design tab shows its table's information and DDL on the right. Use the button at the bottom right to collapse or expand the pane.
+
 Save executes the design directly. An unnamed new table prompts for a name; deletion of a design item always needs confirmation. Saving keeps the current section open. If the server structure changed, the designer reloads it, stops the stale save and retains the previous draft SQL for inspection. DDL may partially complete; server errors show details instead of promising rollback.
 
 ## Import, export and database tools
 
 Import selects a source format, source table/sheet and field mapping, then previews SQL before explicit confirmation. Export uses a system Save As dialog and streams all records without an application total-row/file-size cap. File-format and import limits still apply. Read the [format guide](data-transfer.md).
 
-**转储 SQL 文件 (Dump SQL file)** offers structure/data or structure-only and opens Save As with `database.sql`. Dumps cover tables/views and optional rows; they are not a complete backup of routines/events/triggers. The data dictionary can be saved as HTML; a model based on declared keys can be saved as SVG. These are output artifacts; project guides remain Markdown.
+Choose **转储 SQL 文件 (Dump SQL file)** from a table or database context menu, then choose structure and data or structure only. The table menu exports the table you right-clicked and suggests `table.sql`. The database menu suggests `database.sql` and covers tables, views and optional rows. Routines, events and triggers lie outside the dump scope. The data dictionary can be saved as HTML and a model based on declared keys can be saved as SVG.
 
 Use **运行 SQL 文件 (Run SQL file)** for a reviewed SQL batch. Database deletion requires typing the exact database name. Closing the main window checks outstanding drafts, queries and transactions before exiting.

@@ -28,6 +28,8 @@ The tunnel supports connection tests, database lists, table/view/routine/event m
 
 PHP requests use the connection timeout with a maximum of 30 seconds. Stopping the client wait does not guarantee stopping server SQL. SQL dumps have an approximately 48 MB bound and omit triggers, routines and events. Full table export uses a separate streaming/paged route described in the [format guide](../docs/data-transfer.md); it does not provide a cross-request snapshot.
 
+For single-table SQL dumps through an existing PHP tunnel, deploy the updated `admin.php` from the application package.
+
 The endpoint only accepts POST, bounds request/response sizes and does not return database passwords or raw internal exceptions. MySQL still enforces database privileges. Plain HTTP is only suitable for controlled test networks; use HTTPS for normal deployment.
 
 Authenticated SQL failures return the MySQL error number and server message for syntax diagnostics. Details are displayed in the client, not logged by the application. Keep `admin.php` up to date to receive complete messages and the structured `errorCode`, including duplicate-table errors.

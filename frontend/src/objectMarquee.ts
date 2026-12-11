@@ -12,7 +12,6 @@ export function useObjectMarquee(options:Options){
   const blocked=(target:EventTarget|null)=>{if(!(target instanceof Element))return true;const button=target.closest('button');return !!target.closest('thead,input,textarea,select,a,[role="separator"],[contenteditable="true"]')||!!button&&!button.hasAttribute('data-object-key')}
   const click=(event:MouseEvent)=>{
    if(suppressClick){suppressClick=false;if(event.detail>0){event.preventDefault();event.stopImmediatePropagation();return}}
-   if(enabled.value&&!blocked(event.target)&&!(event.target as Element).closest('[data-object-key]')&&inside(event.clientX,event.clientY))options.apply([])
   }
   const doubleClick=(event:MouseEvent)=>{if(suppressDoubleClick){suppressDoubleClick=false;event.preventDefault();event.stopImmediatePropagation()}}
   const down=(event:PointerEvent)=>{
@@ -56,8 +55,8 @@ export function useObjectMarquee(options:Options){
    const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finish(true)}}
    stop=finish;release=finish;document.addEventListener('pointermove',move,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',cancel);document.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);window.addEventListener('resize',cancel);root.addEventListener('scroll',schedule,{passive:true})
   }
-  root.addEventListener('pointerdown',down);root.addEventListener('click',click,true);root.addEventListener('contextmenu',click,true);root.addEventListener('dblclick',doubleClick,true)
-  cleanup(()=>{stop?.();root.removeEventListener('pointerdown',down);root.removeEventListener('click',click,true);root.removeEventListener('contextmenu',click,true);root.removeEventListener('dblclick',doubleClick,true)})
+  root.addEventListener('pointerdown',down);root.addEventListener('click',click,true);root.addEventListener('dblclick',doubleClick,true)
+  cleanup(()=>{stop?.();root.removeEventListener('pointerdown',down);root.removeEventListener('click',click,true);root.removeEventListener('dblclick',doubleClick,true)})
  },{flush:'post'})
  watch([enabled,scope],()=>release?.(),{flush:'sync'})
  onUnmounted(()=>release?.())

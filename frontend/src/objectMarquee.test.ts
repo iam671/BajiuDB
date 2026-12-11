@@ -17,7 +17,7 @@ beforeEach(async()=>{
 afterEach(()=>{app.unmount();root.remove();host.remove();vi.useRealTimers();vi.unstubAllGlobals()})
 it('selects intersecting rows in either direction and consumes the release click',async()=>{
  pointer(root,'pointerdown',480,170);await move(120,125);expect([...selection]).toEqual(['item0','item1']);expect(rectangle.value?.width).toBe(360);pointer(document,'pointerup',120,125);root.dispatchEvent(new MouseEvent('click',{detail:1,clientX:120,clientY:125,bubbles:true}));await vi.advanceTimersByTimeAsync(32);expect([...selection]).toEqual(['item0','item1']);expect(rectangle.value).toBeNull();const accidentalOpen=vi.fn();const row=root.querySelector('[data-object-key]')!;row.addEventListener('dblclick',accidentalOpen);row.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));expect(accidentalOpen).not.toHaveBeenCalled()
- pointer(root,'pointerdown',480,270);pointer(document,'pointerup',480,270);root.dispatchEvent(new MouseEvent('click',{detail:1,clientX:480,clientY:270,bubbles:true}));expect(selection.size).toBe(0)
+ pointer(root,'pointerdown',480,270);pointer(document,'pointerup',480,270);root.dispatchEvent(new MouseEvent('click',{detail:1,clientX:480,clientY:270,bubbles:true}));expect([...selection]).toEqual(['item0','item1'])
 })
 it('adds/toggles from the initial set and restores it on Escape',async()=>{
  selection=new Set(['item0','item5']);pointer(root,'pointerdown',480,170,{ctrlKey:true});await move(120,125);expect([...selection].sort()).toEqual(['item1','item5']);document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await vi.advanceTimersByTimeAsync(32);expect([...selection]).toEqual(['item0','item5']);expect(rectangle.value).toBeNull()

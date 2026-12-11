@@ -29,9 +29,9 @@ beforeEach(()=>{
 })
 afterEach(()=>{app?.unmount();root.remove();delete window.go;vi.unstubAllGlobals()})
 async function mount(){app=createApp(Workspace);app.mount(root);await settle();await openConnection('QA');database('QA','qa_db').dispatchEvent(mouse('dblclick'));await settle()}
-it('provides the exact blank-area menu, clears selection and routes find/new-table to this database',async()=>{
+it('provides the exact blank-area menu, retains selection and routes find/new-table to this database',async()=>{
  await mount();root.querySelector('.object-table tbody tr')!.dispatchEvent(mouse('click'));await settle();const blank=root.querySelector('.object-list-scroll')!;blank.dispatchEvent(mouse('contextmenu'));await settle()
- expect(root.querySelectorAll('.object-table tbody tr.selected')).toHaveLength(0)
+ expect(root.querySelectorAll('.object-table tbody tr.selected')).toHaveLength(1)
  expect(Array.from(root.querySelectorAll('[role="menu"] button')).map(node=>node.textContent?.trim())).toEqual(['新建表','导入向导','导出向导','数据字典','数据生成','运行SQL文件','在数据库中查找','刷新'])
  button('在数据库中查找',root.querySelector('[role="menu"]')!).click();await settle();expect(document.activeElement).toBe(root.querySelector('[aria-label="筛选对象"]'))
  blank.dispatchEvent(mouse('contextmenu'));await settle();button('刷新',root.querySelector('[role="menu"]')!).click();await settle();expect(list.mock.calls.at(-1)?.slice(0,2)).toEqual(['qa','qa_db'])

@@ -10,18 +10,27 @@ import (
 
 // DumpDatabaseToFile asks for the filename before reading any database data.
 func (a *App) DumpDatabaseToFile(task, id, database string, includeData bool) (string, error) {
+	return a.saveSQLDump(task, id, database, database, connections.AdminRequest{Operation: "dump", IncludeData: includeData})
+}
+
+// DumpTableToFile saves the selected table using the native Save As dialog.
+func (a *App) DumpTableToFile(task, id, database, table string, includeData bool) (string, error) {
+	return a.saveSQLDump(task, id, database, table, connections.AdminRequest{Operation: "dump-table", Name: table, IncludeData: includeData})
+}
+
+func (a *App) saveSQLDump(task, id, database, filename string, request connections.AdminRequest) (string, error) {
 	if a.startupErr != nil {
 		return "", a.startupErr
 	}
 	if a.desktop == nil {
 		return "", errors.New("请在桌面程序中选择转储文件")
 	}
-	path, err := a.desktop.Dialog.SaveFile().SetFilename(dumpFilename(database)).AddFilter("SQL 脚本文件 (*.sql)", "*.sql").CanCreateDirectories(true).AttachToWindow(a.mainWindow).PromptForSingleSelection()
+	path, err := a.desktop.Dialog.SaveFile().SetFilename(dumpFilename(filename)).AddFilter("SQL 脚本文件 (*.sql)", "*.sql").CanCreateDirectories(true).AttachToWindow(a.mainWindow).PromptForSingleSelection()
 	if err != nil {
 		return "", err
 	}
 	return dumpToFile(path, func() (connections.AdminResult, error) {
-		return a.DatabaseAdmin(task, id, database, connections.AdminRequest{Operation: "dump", IncludeData: includeData})
+		return a.DatabaseAdmin(task, id, database, request)
 	})
 }
 

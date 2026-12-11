@@ -219,7 +219,13 @@ func (d *mysqlDatabase) Admin(ctx context.Context, database string, request Admi
 		}
 		return result, nil
 	case "dump":
-		result.Text, err = dumpSQL(ctx, conn, database, request.IncludeData)
+		result.Text, err = dumpSQL(ctx, conn, database, "", request.IncludeData)
+		return result, err
+	case "dump-table":
+		if request.Name == "" || !utf8.ValidString(request.Name) || utf8.RuneCountInString(request.Name) > 64 || strings.ContainsRune(request.Name, 0) {
+			return result, errors.New("请选择有效的表名")
+		}
+		result.Text, err = dumpSQL(ctx, conn, database, request.Name, request.IncludeData)
 		return result, err
 	default:
 		return result, errors.New("不支持的数据库操作")
@@ -303,13 +309,21 @@ func queryResult(ctx context.Context, conn sqlReader, statement string, limit in
 	}
 	return result, nil
 }
-func dumpSQL(ctx context.Context, conn *sql.Conn, database string, includeData bool) (string, error) {
-	tables, err := queryResult(ctx, conn, "SHOW FULL TABLES FROM "+quoteIdentifier(database), 10000)
+func dumpSQL(ctx context.Context, conn *sql.Conn, database, table string, includeData bool) (string, error) {
+	lookup := "SHOW FULL TABLES FROM " + quoteIdentifier(database)
+	if table != "" {
+		lookup = "SELECT TABLE_NAME,TABLE_TYPE FROM information_schema.TABLES WHERE BINARY TABLE_SCHEMA=" + sqlString(database) +
+			" AND BINARY TABLE_NAME=" + sqlString(table) + " AND TABLE_TYPE='BASE TABLE'"
+	}
+	tables, err := queryResult(ctx, conn, lookup, 10000)
 	if err != nil {
 		return "", err
 	}
 	if tables.Truncated {
 		return "", errors.New("数据库对象过多，转储已停止")
+	}
+	if table != "" && len(tables.Rows) != 1 {
+		return "", errors.New("此表不存在或当前账户不可访问")
 	}
 	var out strings.Builder
 	appendSQL := func(value string) error {

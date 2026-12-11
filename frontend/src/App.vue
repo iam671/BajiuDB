@@ -71,7 +71,7 @@ function clearTree(id?:string,db?:string){for(const key of Object.keys(treeObjec
 function treeList(p:Profile,db:string,kind:Category){return treeObjects[treeKey(p.id,db,kind)]??[]}
 function categoryExpandable(p:Profile,db:string,kind:Category){const list=treeObjects[treeKey(p.id,db,kind)];return !list||list.length>0}
 async function toggleCategory(p:Profile,db:string,kind:Category,open?:boolean){const key=treeKey(p.id,db,kind);if(open===false||(open===undefined&&expandedCategories.has(key))){expandedCategories.delete(key);return}expandedCategories.add(key);await selectDatabase(p,db,kind)}
-async function selectTreeObject(p:Profile,db:string,kind:Category,object:DatabaseObject){const preserveWorkspace=kind==='tables'&&activeWorkspaceTab.value!=='objects';if(!preserveWorkspace)activeWorkspaceTab.value='objects';if(selectedID.value!==p.id||selectedDatabase.value!==db||category.value!==kind)await selectDatabase(p,db,kind,true,!preserveWorkspace);if(selectedID.value===p.id&&selectedDatabase.value===db&&category.value===kind){databaseNodeSelected.value=false;selectWorkspaceRow({key:object.name,name:object.name,kind,object});showInformation.value=true}}
+async function selectTreeObject(p:Profile,db:string,kind:Category,object:DatabaseObject){const preserveWorkspace=kind==='tables'&&activeWorkspaceTab.value!=='objects';if(!preserveWorkspace)activeWorkspaceTab.value='objects';if(selectedID.value!==p.id||selectedDatabase.value!==db||category.value!==kind)await selectDatabase(p,db,kind,true,!preserveWorkspace);if(selectedID.value===p.id&&selectedDatabase.value===db&&category.value===kind){databaseNodeSelected.value=false;selectWorkspaceRow({key:object.name,name:object.name,kind,object})}}
 function toggleTable(p:Profile,db:string,object:DatabaseObject,open?:boolean){if(!mysqlFamily(p))return;const key=treeKey(p.id,db,object.name);if(open===false||(open===undefined&&expandedTables.has(key)))expandedTables.delete(key);else expandedTables.add(key)}
 async function refreshTableList(p:Profile,db:string){clearTree(p.id,db);await selectDatabase(p,db,'tables');await loadObjects()}
 async function contextForTable(e:MouseEvent,p:Profile,db:string,object?:DatabaseObject){contextMenu.table=object?.name??'';contextMenu.database=db;contextMenu.connectionID=p.id;showContext(e,'table');if(object)await selectTreeObject(p,db,'tables',object)}
@@ -131,7 +131,7 @@ const consoleDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extr
 function createConsoleTab(profile:Profile,database:string){const tab:WorkspaceDocument={kind:'console',id:crypto.randomUUID(),title:profile.name+' - 命令行界面',profile:{...profile},database,dirty:false};workspaceTabs.value.push(tab);activateWorkspaceTab(tab.id)}
 const designDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'design'}>=>tab.kind==='design'))
 function openDesignTab(profile:Profile,database:string,table?:string){if(!mysqlFamily(profile))return;closeMenus();if(!sessions[profile.id]){showNavigationError('请先打开连接');return}let tab=table?workspaceTabs.value.find(t=>t.kind==='design'&&t.profile.id===profile.id&&t.database===database&&t.table===table):undefined;if(!tab){tab={kind:'design',id:crypto.randomUUID(),title:table?table+' - 设计':'无标题 - 表',profile:{...profile},database,table,dirty:false};workspaceTabs.value.push(tab)}activateWorkspaceTab(tab.id)}
-async function designSaved(tab:Extract<WorkspaceDocument,{kind:'design'}>,name:string){tab.table=name;tab.title=name+' - 设计';try{const session=sessions[tab.profile.id]?.connectedAt,request=objectRequest,result=await api.ListObjects(tab.profile.id,tab.database,'tables');if(sessions[tab.profile.id]?.connectedAt!==session)return;treeObjects[treeKey(tab.profile.id,tab.database,'tables')]=result.objects;if(request===objectRequest&&selectedID.value===tab.profile.id&&selectedDatabase.value===tab.database&&category.value==='tables'){objects.value=result.objects;truncated.value=result.truncated;clearDDL()}}catch(e){showNavigationError('结构已保存，但表列表刷新失败：'+errorText(e))}}
+async function designSaved(tab:Extract<WorkspaceDocument,{kind:'design'}>,name:string){const renamed=tab.table!==name;tab.table=name;if(!renamed)refreshShownDDL(tab.profile.id,tab.database,name);tab.title=name+' - 设计';try{const session=sessions[tab.profile.id]?.connectedAt,request=objectRequest,result=await api.ListObjects(tab.profile.id,tab.database,'tables');if(sessions[tab.profile.id]?.connectedAt!==session)return;treeObjects[treeKey(tab.profile.id,tab.database,'tables')]=result.objects;if(request===objectRequest&&selectedID.value===tab.profile.id&&selectedDatabase.value===tab.database&&category.value==='tables'){objects.value=result.objects;truncated.value=result.truncated}}catch(e){showNavigationError('结构已保存，但表列表刷新失败：'+errorText(e))}}
 const tableDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'table'}>=>tab.kind==='table'))
 function closeWorkspaceTab(id:string){const tab=workspaceTabs.value.find(tab=>tab.id===id);if(tab?.kind==='design'&&tab.dirty){ask('关闭设计并放弃修改？','当前表设计有未保存的修改，关闭将丢弃设计草稿并取消请求，已完成的结构变更不会回滚。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='table'&&(tab.dirty||tab.busy)){ask('关闭表并放弃修改？','当前表有未保存记录或尚未结束的事务，关闭将放弃草稿并请求回滚未提交事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='console'&&tab.dirty){ask('关闭命令行界面？','当前有尚未执行的输入或正在执行的命令。关闭将丢弃输入并取消客户端请求，已提交操作不会自动回滚。','关闭命令行',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='query'&&tab.dirty){ask('关闭查询并放弃修改？','关闭将放弃 SQL 和结果数据草稿，并请求回滚未提交的结果事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}removeWorkspaceTab(id)}
 function openTableTab(profile:Profile,database:string,table:string,section:TableSection='data'){
@@ -246,15 +246,38 @@ function clearTable(p:Profile,db:string,table:string){
   busy.value='clear-table';clearTask.value=crypto.randomUUID();clearingTable.value=db+'.'+table;let failure=''
   try{const result=await api.DatabaseAdmin(clearTask.value,p.id,db,{operation:'query',sql:'TRUNCATE TABLE '+quoteIdentifier(db)+'.'+quoteIdentifier(table)+';'});if(result.error||result.completed!==1)throw new Error(result.error||'服务器未确认清空结果')}catch(e){failure='清空失败或结果未确认：'+errorText(e)+'。请刷新核对服务器数据。'}finally{clearTask.value=''}
   if(sessions[p.id]?.connectedAt===session){
-   try{const result=await api.ListObjects(p.id,db,'tables');if(sessions[p.id]?.connectedAt===session){treeObjects[treeKey(p.id,db,'tables')]=result.objects;if(selectedID.value===p.id&&selectedDatabase.value===db&&category.value==='tables'){objects.value=result.objects;truncated.value=result.truncated;clearDDL()}}}catch(e){failure+=(failure?'\n':'')+'表列表刷新失败：'+errorText(e)}
+   try{const result=await api.ListObjects(p.id,db,'tables');if(sessions[p.id]?.connectedAt===session){treeObjects[treeKey(p.id,db,'tables')]=result.objects;if(selectedID.value===p.id&&selectedDatabase.value===db&&category.value==='tables'){objects.value=result.objects;truncated.value=result.truncated}refreshShownDDL(p.id,db,table)}}catch(e){failure+=(failure?'\n':'')+'表列表刷新失败：'+errorText(e)}
    tableRefreshes[treeKey(p.id,db,table)]=(tableRefreshes[treeKey(p.id,db,table)]??0)+1
   }
   busy.value='';if(failure)showNavigationError(failure)
  },true)
 }
 async function stopClearTable(){if(clearTask.value)try{await api.CancelDatabaseTask(clearTask.value)}catch(e){showNavigationError(errorText(e))}}
-const canShowDDL=computed(()=>mysqlFamily(selected.value)&&selectedObject.value?.kind==='tables'&&selectedTables.value.length===1)
-const informationName = computed(()=>selectedObject.value?.name??selectedRow.value?.name??selectedDatabase.value??'')
+const activeDesign=computed(()=>activeDocument.value?.kind==='design'?activeDocument.value:undefined)
+const supportsInformation=computed(()=>activeWorkspaceTab.value==='objects'||!!activeDesign.value)
+const informationVisible=computed(()=>showInformation.value&&supportsInformation.value)
+const informationProfile=computed(()=>activeDesign.value?.profile??selected.value??selectedRow.value?.profile)
+const informationDatabase=computed(()=>activeDesign.value?.database||(selectedDatabase.value||selectedRow.value?.database||''))
+const informationSession=computed(()=>sessions[informationProfile.value?.id??''])
+const informationObject=computed(()=>{
+ const design=activeDesign.value
+ if(!design)return selectedObject.value
+ return design.table?treeList(design.profile,design.database,'tables').find(table=>table.name===design.table):undefined
+})
+const informationObjectName=computed(()=>activeDesign.value?activeDesign.value.table:informationObject.value?.name)
+const informationName=computed(()=>informationObjectName.value||
+ (activeDesign.value?informationDatabase.value:selectedRow.value?.name||informationDatabase.value)||informationProfile.value?.name||'')
+const ddlTarget=computed(()=>{
+ const profile=informationProfile.value,table=informationObjectName.value,database=informationDatabase.value
+ if(!profile||!mysqlFamily(profile)||!table||!database||!informationSession.value)return undefined
+ if(!activeDesign.value&&(informationObject.value?.kind!=='tables'||selectedTables.value.length!==1))return undefined
+ return {id:profile.id,database,table,session:informationSession.value.connectedAt}
+})
+const ddlKey=computed(()=>ddlTarget.value?JSON.stringify(ddlTarget.value):'')
+watch([ddlKey,informationVisible],([key,visible],[previous])=>{
+ if(key!==previous)clearDDL(!key)
+ if(visible&&key&&informationTab.value==='ddl'&&!ddlError.value)void showDDL()
+})
 const scopeName = computed(()=>selectedDatabase.value?categoryName.value:selected.value?'数据库':'连接')
 const columns = computed(()=>selectedDatabase.value
   ? category.value==='tables'||category.value==='views'?['名称','自动递增值','修改日期','数据长度','引擎','行','注释']:['名称','类型 / 状态','修改日期','创建日期','注释']
@@ -303,7 +326,7 @@ function edit(){if(selected.value)openDialog(selected.value)}
 function duplicate(){const p=selected.value;if(!p)return;openDialog();Object.assign(form,{...p,id:'',revision:0,name:p.name+' 副本',hasPassword:false,password:'',passwordAction:'replace',rememberPassword:true,createdAt:'',updatedAt:''});}
 function validate(requireName=true){for(const key of Object.keys(errors))delete errors[key];if(requireName&&!form.name.trim())errors.name='请输入连接名';if(engineOf(form)==='sqlite'){if(!form.filePath.trim())errors.filePath='请选择数据库文件'}else{if(!form.host.trim())errors.host='请输入主机地址';if(!Number.isInteger(Number(form.port))||form.port<1||form.port>65535)errors.port='端口范围为 1–65535';if(!['redis','mongodb'].includes(engineOf(form))&&!form.username.trim())errors.username='请输入用户名'}if(Object.keys(errors).length){dialogRef.value?.showValidation();return false}return true}
 function clearDDL(resetTab=true){ddlRequest++;if(resetTab)informationTab.value='info';ddlText.value='';ddlError.value='';ddlLoading.value=false;ddlCopied.value=false;ddlCopying.value=false;ddlCopyError.value=''}
-function invalidateObjects(){objectRequest++;objects.value=[];objectsError.value='';objectsLoading.value=false;selectedRowKey.value='';clearTableSelection();truncated.value=false;clearDDL()}
+function invalidateObjects(){objectRequest++;objects.value=[];objectsError.value='';objectsLoading.value=false;selectedRowKey.value='';clearTableSelection();truncated.value=false}
 function clearDatabaseState(id:string){clearTree(id);for(const state of [openedDatabases,expandedDatabases])for(const key of state)if(key.startsWith(id+'/'))state.delete(key)}
 function databaseIsOpen(id:string,database:string){return !!sessions[id]&&openedDatabases.has(id+'/'+database)}
 function databaseIconClass(id:string,database:string){return databaseIsOpen(id,database)?'database-icon database-open':'database-icon'}
@@ -443,7 +466,7 @@ async function selectDatabase(p:Profile,database:string,kind:Category='tables',e
   if(busy.value||dialogOpen.value||!sessions[p.id])return
   if(activateObjects)activeWorkspaceTab.value='objects'
   const sameScope=selectedID.value===p.id&&selectedDatabase.value===database&&category.value===kind
-  selectedID.value=p.id;selectedGroupID.value=p.groupId??'';selectedDatabase.value=database;databaseNodeSelected.value=false;category.value=kind;objectSearch.value='';expandedConnections.add(p.id);selectedRowKey.value='';clearTableSelection();clearDDL()
+  selectedID.value=p.id;selectedGroupID.value=p.groupId??'';selectedDatabase.value=database;databaseNodeSelected.value=false;category.value=kind;objectSearch.value='';expandedConnections.add(p.id);selectedRowKey.value='';clearTableSelection()
   if(expand)expandedDatabases.add(p.id+'/'+database)
   if(sameScope&&(objectsLoading.value||(!objectsError.value&&databaseIsOpen(p.id,database))))return
   await loadObjects()
@@ -452,12 +475,12 @@ function selectDatabaseInfo(p:Profile,database:string){
  if(busy.value||dialogOpen.value||groupDialogOpen.value||!sessions[p.id])return
  if(databaseIsOpen(p.id,database)||(objectsLoading.value&&selectedID.value===p.id&&selectedDatabase.value===database))void selectDatabase(p,database,'tables',false)
  else{selectProfile(p);selectedRowKey.value=database}
- databaseNodeSelected.value=true;showInformation.value=true
+ databaseNodeSelected.value=true
 }
 async function loadObjects(){
   const id=selectedID.value,database=selectedDatabase.value,kind=category.value
   if(!id||!database||!sessions[id])return
-  const request=++objectRequest;objectsLoading.value=true;objectsError.value='';objects.value=[];truncated.value=false;selectedRowKey.value='';clearTableSelection();clearDDL()
+  const request=++objectRequest;objectsLoading.value=true;objectsError.value='';objects.value=[];truncated.value=false;selectedRowKey.value='';clearTableSelection()
   try{const result=await api.ListObjects(id,database,kind);if(request===objectRequest){objects.value=result.objects??[];treeObjects[treeKey(id,database,kind)]=objects.value;truncated.value=result.truncated;openedDatabases.add(id+'/'+database)}}
   catch(e){if(request===objectRequest)objectsError.value=errorText(e)}
   finally{if(request===objectRequest)objectsLoading.value=false}
@@ -471,11 +494,7 @@ function toggleDatabase(p:Profile,database:string){
   if(expandedDatabases.has(key))expandedDatabases.delete(key);else expandedDatabases.add(key)
 }
 async function refresh(){if(busy.value||!live.value)return;if(selectedDatabase.value){await loadObjects();return}busy.value='refresh';try{sessions[selectedID.value]=await api.RefreshDatabases(selectedID.value);objectsError.value=''}catch(e){delete sessions[selectedID.value];clearDatabaseState(selectedID.value);expandedConnections.delete(selectedID.value);invalidateObjects();objectsError.value=errorText(e)}finally{busy.value=''}}
-function focusWorkspaceRow(row?:WorkspaceRow){
- const key=row?.key??'',keepDDL=informationTab.value==='ddl'&&row?.object?.kind==='tables'&&selectedTables.value.length===1
- if(selectedRowKey.value!==key||informationTab.value==='ddl'&&!keepDDL){selectedRowKey.value=key;clearDDL(!keepDDL)}
- if(keepDDL&&!ddlText.value&&!ddlLoading.value)void showDDL()
-}
+function focusWorkspaceRow(row?:WorkspaceRow){selectedRowKey.value=row?.key??''}
 function selectWorkspaceRow(row:WorkspaceRow,event?:MouseEvent|KeyboardEvent){
  if(busy.value||objectsLoading.value)return
  if(row.kind!=='tables'||!selectedDatabase.value){clearTableSelection();focusWorkspaceRow(row);return}
@@ -490,25 +509,27 @@ function objectListKeys(event:KeyboardEvent,row:WorkspaceRow){
  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a'){event.preventDefault();event.stopPropagation();selectedTableKeys.value=new Set(workspaceRows.value.filter(item=>item.kind==='tables').map(item=>item.key));tableSelectionAnchor.value=row.key;focusWorkspaceRow(row)}
  else if(event.key==='Delete'){event.preventDefault();event.stopPropagation();deleteToolbarTable()}
 }
-watch([selectedID,selectedDatabase,category,objectSearch],()=>{clearTableSelection();selectedRowKey.value='';clearDDL()},{flush:'sync'})
+watch([selectedID,selectedDatabase,category,objectSearch],()=>{clearTableSelection();selectedRowKey.value=''},{flush:'sync'})
 const objectListViewport=ref<HTMLElement>()
 function applyObjectSelection(keys:string[]){
  const rows=workspaceRows.value.filter(row=>row.kind==='tables'),allowed=new Set(keys)
  selectedTableKeys.value=new Set(rows.filter(row=>allowed.has(row.key)).map(row=>row.key));tableSelectionAnchor.value=selectedTableKeys.value.values().next().value??''
  focusWorkspaceRow(rows.find(row=>selectedTableKeys.value.has(row.key)))
 }
-const objectMarquee=useObjectMarquee({viewport:objectListViewport,enabled:()=>activeWorkspaceTab.value==='objects'&&!!selectedDatabase.value&&category.value==='tables'&&!busy.value&&!objectsLoading.value&&!confirm.open&&!dialogOpen.value&&!groupDialogOpen.value&&!databaseTool.value&&!about.value&&!detailDialog.value&&!cellValuePicker.value&&!indexFieldsPicker.value&&!tableNamePrompt.value,scope:()=>JSON.stringify([selectedID.value,selectedDatabase.value,category.value,viewMode.value,objectSearch.value,objectRequest,workspaceRows.value.map(row=>row.key)]),selection:()=>selectedTableKeys.value,apply:applyObjectSelection,start:()=>{closeMenus();clearDDL()}})
-function cancelTableSelectionOutside(event:PointerEvent){
- if(activeWorkspaceTab.value!=='objects'||!selectedTableKeys.value.size||confirm.open||dialogOpen.value||groupDialogOpen.value||databaseTool.value||about.value||detailDialog.value||cellValuePicker.value||indexFieldsPicker.value||tableNamePrompt.value)return
- const target=event.target;if(!(target instanceof Element)||objectListViewport.value?.contains(target))return
- if(target.closest('.object-toolbar button,.menu-popup,.confirmation-overlay,.information-pane button,.information-pane textarea,.ddl-panel pre'))return
- applyObjectSelection([])
-}
+const objectMarquee=useObjectMarquee({viewport:objectListViewport,enabled:()=>activeWorkspaceTab.value==='objects'&&!!selectedDatabase.value&&category.value==='tables'&&!busy.value&&!objectsLoading.value&&!confirm.open&&!dialogOpen.value&&!groupDialogOpen.value&&!databaseTool.value&&!about.value&&!detailDialog.value&&!cellValuePicker.value&&!indexFieldsPicker.value&&!tableNamePrompt.value,scope:()=>JSON.stringify([selectedID.value,selectedDatabase.value,category.value,viewMode.value,objectSearch.value,objectRequest,workspaceRows.value.map(row=>row.key)]),selection:()=>selectedTableKeys.value,apply:applyObjectSelection,start:closeMenus})
 async function showDDL(){
- if(!canShowDDL.value||!selectedObject.value)return
+ const target=ddlTarget.value
+ if(!target)return
  informationTab.value='ddl';if(ddlLoading.value||ddlText.value)return
- const request=++ddlRequest;ddlLoading.value=true;ddlError.value=''
- try{const result=await api.TableDDL(selectedID.value,selectedDatabase.value,selectedObject.value.name);if(request===ddlRequest)ddlText.value=result}catch(error){if(request===ddlRequest)ddlError.value=errorText(error)}finally{if(request===ddlRequest)ddlLoading.value=false}
+ const request=++ddlRequest,key=ddlKey.value;ddlLoading.value=true;ddlError.value=''
+ const current=()=>request===ddlRequest&&key===ddlKey.value
+ try{const result=await api.TableDDL(target.id,target.database,target.table);if(current())ddlText.value=result}catch(error){if(current())ddlError.value=errorText(error)}finally{if(current())ddlLoading.value=false}
+}
+function refreshShownDDL(id:string,database:string,table:string){
+ const target=ddlTarget.value
+ if(target?.id!==id||target.database!==database||target.table!==table)return
+ clearDDL(false)
+ if(informationVisible.value&&informationTab.value==='ddl')void showDDL()
 }
 function openRow(row:WorkspaceRow){selectWorkspaceRow(row);if(row.profile)void toggleConnection(row.profile);else if(row.database&&selected.value)void selectDatabase(selected.value,row.database);else if(row.object?.kind==='tables'&&selected.value&&selectedDatabase.value)openTableTab(selected.value,selectedDatabase.value,row.name);else showInformation.value=true}
 async function copyDDL(){
@@ -540,7 +561,7 @@ function contextForWorkspaceRow(e:MouseEvent,row:WorkspaceRow){if(row.object?.ki
 function contextForObjectBlank(event:MouseEvent){
  const target=event.target,p=selected.value,db=selectedDatabase.value
  if(!(target instanceof Element)||target.closest('[data-object-key],thead,input,textarea,select,button,[role="separator"]')||!p||!db||category.value!=='tables'||busy.value||objectsLoading.value||!sessions[p.id])return
- event.preventDefault();event.stopPropagation();applyObjectSelection([]);contextMenu.table='';contextMenu.database=db;contextMenu.connectionID=p.id;showContext(event,'table-blank')
+ event.preventDefault();event.stopPropagation();contextMenu.table='';contextMenu.database=db;contextMenu.connectionID=p.id;showContext(event,'table-blank')
 }
 function clearClosedDatabaseState(p:Profile,database:string){
  clearTree(p.id,database);openedDatabases.delete(p.id+'/'+database);expandedDatabases.delete(p.id+'/'+database)
@@ -557,12 +578,23 @@ function closeDatabase(p:Profile,database:string,deleted=false){
  else finish()
 }
 function closeDatabaseTool(){databaseTool.value=null;nextTick(()=>document.querySelector<HTMLElement>('.tree-row.selected')?.focus())}
-async function dumpDatabase(p:Profile,database:string,includeData:boolean){
+async function dumpSQLFile(p:Profile,database:string,includeData:boolean,table?:string){
  closeMenus();if(dumpTask.value)return
- const task=crypto.randomUUID();dumpTask.value=task;navigationError.value='';dumpStatus.value='请选择保存文件名和位置，随后转储 '+p.name+' / '+database+'…'
- try{const path=await api.DumpDatabaseToFile(task,p.id,database,includeData);dumpStatus.value=path?'SQL 文件已保存：'+path:''}catch(error){dumpStatus.value='';showNavigationError('转储 SQL 文件失败：'+errorText(error))}finally{dumpTask.value=''}
+ const task=crypto.randomUUID();dumpTask.value=task;navigationError.value=''
+ dumpStatus.value='请选择保存文件名和位置，随后转储 '+p.name+' / '+database+(table?' / '+table:'')+'…'
+ try{
+  const path=table?await api.DumpTableToFile(task,p.id,database,table,includeData):await api.DumpDatabaseToFile(task,p.id,database,includeData)
+  dumpStatus.value=path?'SQL 文件已保存：'+path:''
+ }catch(error){dumpStatus.value='';showNavigationError('转储 SQL 文件失败：'+errorText(error))}finally{dumpTask.value=''}
 }
-function showDatabaseTool(p:Profile,database:string,mode:DatabaseToolMode,table?:string,dumpIncludeData?:boolean){closeMenus();if(!mysqlFamily(p)&&!['query','openTable'].includes(mode)){showNavigationError('此工具当前适用于 MySQL/MariaDB，请使用原生查询。');return}if(mode==='dump'){void dumpDatabase(p,database,dumpIncludeData??true);return}if(mode==='createTable'||mode==='designTable'){openDesignTab(p,database,mode==='designTable'?table:undefined);return}if(mode==='query'){createQueryTab(p,database,table);return}if(mode==='console'){createConsoleTab(p,database);return}if(mode==='openTable'&&table){openTableTab(p,database,table);return}databaseTool.value={profile:p,database,mode,table}}
+function dumpMenu(p:Profile,database:string,group:string,table?:string):MenuItem{
+ const disabled=!!dumpTask.value||!sessions[p.id]
+ return {label:'转储SQL文件',group,disabled,action:()=>{},children:[
+  {label:'结构和数据...',disabled,action:()=>dumpSQLFile(p,database,true,table)},
+  {label:'仅结构...',disabled,action:()=>dumpSQLFile(p,database,false,table)},
+ ]}
+}
+function showDatabaseTool(p:Profile,database:string,mode:DatabaseToolMode,table?:string){closeMenus();if(!mysqlFamily(p)&&!['query','openTable'].includes(mode)){showNavigationError('此工具当前适用于 MySQL/MariaDB，请使用原生查询。');return}if(mode==='dump'){void dumpSQLFile(p,database,true,table);return}if(mode==='createTable'||mode==='designTable'){openDesignTab(p,database,mode==='designTable'?table:undefined);return}if(mode==='query'){createQueryTab(p,database,table);return}if(mode==='console'){createConsoleTab(p,database);return}if(mode==='openTable'&&table){openTableTab(p,database,table);return}databaseTool.value={profile:p,database,mode,table}}
 async function databaseChanged(operation:string,name:string){
  const target=databaseTool.value;if(!target)return
  if(operation==='table'){try{await refreshTableList(target.profile,target.database)}catch(e){showNavigationError(errorText(e))}return}
@@ -582,13 +614,13 @@ function contextItems():MenuItem[]{
  if(contextMenu.kind==='table'){
   const p=profiles.value.find(p=>p.id===contextMenu.connectionID),db=contextMenu.database,table=contextMenu.table;if(!p)return []
   if(!mysqlFamily(p))return [{label:table?'打开'+objectLabel(p):'新建查询',group:'query',action:()=>createQueryTab(p,db,table||undefined)},{label:'刷新',group:'refresh',action:()=>void refreshTableList(p,db)}]
-  return ([['createTable','新建表'],['designTable','设计表'],['import','导入向导'],['export','导出向导'],['dictionary','数据字典'],['generate','数据生成'],['run','运行SQL文件...'],['query','在数据库中查询']] as [DatabaseToolMode,string][]).map<MenuItem>(([mode,label])=>({label,group:['createTable','designTable'].includes(mode)?'structure':['import','export'].includes(mode)?'transfer':'tools',disabled:mode==='designTable'&&!table,action:()=>showDatabaseTool(p,db,mode,table)})).concat(table?[{label:'清空表',group:'danger',danger:true,disabled:!!busy.value||!sessions[p.id],action:()=>clearTable(p,db,table)}]:[]).concat(contextMenu.fromObjectList?[{label:'删除表',group:'danger',danger:true,disabled:!selectedTables.value.length||tableToolbarDisabled.value,action:deleteToolbarTable}]:[]).concat([{label:'刷新',group:'refresh',action:()=>void refreshTableList(p,db)}])
+  return ([['createTable','新建表'],['designTable','设计表'],['import','导入向导'],['export','导出向导'],...(table?[['dump','转储SQL文件']]:[]),['dictionary','数据字典'],['generate','数据生成'],['run','运行SQL文件...'],['query','在数据库中查询']] as [DatabaseToolMode,string][]).map<MenuItem>(([mode,label])=>mode==='dump'?dumpMenu(p,db,'transfer',table):({label,group:['createTable','designTable'].includes(mode)?'structure':['import','export'].includes(mode)?'transfer':'tools',disabled:mode==='designTable'&&!table,action:()=>showDatabaseTool(p,db,mode,table)})).concat(table?[{label:'清空表',group:'danger',danger:true,disabled:!!busy.value||!sessions[p.id],action:()=>clearTable(p,db,table)}]:[]).concat(contextMenu.fromObjectList?[{label:'删除表',group:'danger',danger:true,disabled:!selectedTables.value.length||tableToolbarDisabled.value,action:deleteToolbarTable}]:[]).concat([{label:'刷新',group:'refresh',action:()=>void refreshTableList(p,db)}])
  }
 
  if(contextMenu.kind==='database'){
   const p=profiles.value.find(p=>p.id===contextMenu.connectionID),database=contextMenu.database;if(!p)return []
   if(!mysqlFamily(p))return [{label:databaseIsOpen(p.id,database)?'关闭数据库':'打开数据库',group:'session',action:()=>databaseIsOpen(p.id,database)?closeDatabase(p,database):void selectDatabase(p,database)},{label:'新建查询',group:'query',action:()=>createQueryTab(p,database)},{label:'刷新',group:'refresh',action:()=>void refreshTableList(p,database)}]
-  return [{label:databaseIsOpen(p.id,database)?'关闭数据库':'打开数据库',group:'session',action:()=>{if(databaseIsOpen(p.id,database))closeDatabase(p,database);else void selectDatabase(p,database)}},...([['alter','编辑数据库'],['create','新建数据库'],['drop','删除数据库'],['query','新建查询'],['console','命令行界面'],['run','运行SQL文件'],['dump','转储SQL文件'],['dictionary','数据字典'],['model','逆向数据库到模型']] as [DatabaseToolMode,string][]).map<MenuItem>(([mode,label])=>({label,group:['alter','create','drop'].includes(mode)?'schema':mode==='query'?'query':'tools',danger:mode==='drop',children:mode==='dump'?[{label:'结构和数据...',disabled:!!dumpTask.value,action:()=>showDatabaseTool(p,database,'dump',undefined,true)},{label:'仅结构...',disabled:!!dumpTask.value,action:()=>showDatabaseTool(p,database,'dump',undefined,false)}]:undefined,action:()=>showDatabaseTool(p,database,mode)})),{label:'刷新',group:'refresh',action:async()=>{try{sessions[p.id]=await api.RefreshDatabases(p.id);if(databaseIsOpen(p.id,database)){await selectDatabase(p,database);await loadObjects()}}catch(e){showNavigationError(errorText(e))}}}]
+  return [{label:databaseIsOpen(p.id,database)?'关闭数据库':'打开数据库',group:'session',action:()=>{if(databaseIsOpen(p.id,database))closeDatabase(p,database);else void selectDatabase(p,database)}},...([['alter','编辑数据库'],['create','新建数据库'],['drop','删除数据库'],['query','新建查询'],['console','命令行界面'],['run','运行SQL文件'],['dump','转储SQL文件'],['dictionary','数据字典'],['model','逆向数据库到模型']] as [DatabaseToolMode,string][]).map<MenuItem>(([mode,label])=>mode==='dump'?dumpMenu(p,database,'tools'):({label,group:['alter','create','drop'].includes(mode)?'schema':mode==='query'?'query':'tools',danger:mode==='drop',action:()=>showDatabaseTool(p,database,mode)})),{label:'刷新',group:'refresh',action:async()=>{try{sessions[p.id]=await api.RefreshDatabases(p.id);if(databaseIsOpen(p.id,database)){await selectDatabase(p,database);await loadObjects()}}catch(e){showNavigationError(errorText(e))}}}]
  }
  if(contextMenu.kind==='connection')return [...connectionMenu().slice(0,3),{label:'移至分组…',group:'group',disabled:!selected.value||!!busy.value||(!connectionGroups.value.length&&!selected.value.groupId),action:showGroupDialog},...connectionMenu().slice(3)]
  const items:MenuItem[]=[{label:'新建连接…',group:'create',disabled:!!busy.value||!!fatalError.value,action:create}]
@@ -647,7 +679,6 @@ function shortcuts(e:KeyboardEvent){
 watch(()=>JSON.stringify(form),()=>{testResult.value=null;testError.value=''})
 watch([leftWidth,rightWidth,showSidebar,showInformation,viewMode],()=>{try{localStorage.setItem('bajiu.workspace-layout',JSON.stringify({left:leftWidth.value,right:rightWidth.value,sidebar:showSidebar.value,info:showInformation.value,view:viewMode.value}))}catch{/* settings are optional */}})
 onMounted(async()=>{
- document.addEventListener('pointerdown',cancelTableSelectionOutside,true)
  document.addEventListener('keydown',shortcuts)
  window.addEventListener('bajiu:main-close',requestQuit)
  if(nativeWindows)void Promise.resolve().then(()=>api.MainWindowReady()).catch(e=>showNavigationError(errorText(e)))
@@ -685,7 +716,7 @@ function nativeDialogAction(key:string,event:DialogAction){
  else if(key==='database'){if(action==='changed')void databaseChanged(payload.operation,payload.name);else if(action==='cancel')closeDatabaseTool()}
 }
 useNativeDialogs(nativeDialogDefinitions,nativeDialogAction,showNavigationError)
-onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value).catch(()=>{});if(dumpTask.value)void api.CancelDatabaseTask(dumpTask.value);document.removeEventListener('pointerdown',cancelTableSelectionOutside,true);clearInterval(poll);document.removeEventListener('keydown',shortcuts);window.removeEventListener('bajiu:main-close',requestQuit);releaseDrag?.();transientPasswords.clear()})
+onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value).catch(()=>{});if(dumpTask.value)void api.CancelDatabaseTask(dumpTask.value);clearInterval(poll);document.removeEventListener('keydown',shortcuts);window.removeEventListener('bajiu:main-close',requestQuit);releaseDrag?.();transientPasswords.clear()})
 </script>
 
 <template>
@@ -794,10 +825,67 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
           <TableDesigner v-for="tab in designDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :table="tab.table" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @dirty="tab.dirty=$event" @saved="name=>designSaved(tab,name)" @details="detailDialog=$event" @index-fields="indexFieldsPicker=$event" @request-name="tableNamePrompt=$event" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)"/>
           <TableDataEditor v-for="tab in tableDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :table="tab.table" :refreshKey="tableRefreshes[treeKey(tab.profile.id,tab.database,tab.table)]" :section="tab.section" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @dirty="tab.dirty=$event" @busy="tab.busy=$event" @section="tab.section=$event" @design="openDesignTab(tab.profile,tab.database,tab.table)" @quick-edit="cellValuePicker=$event" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)"/>
         </main>
-        <div v-if="showInformation&&activeWorkspaceTab==='objects'" class="pane-splitter" role="separator" aria-label="调整信息窗格宽度" aria-orientation="vertical" tabindex="0" :aria-valuenow="rightWidth" aria-valuemin="180" aria-valuemax="360" @pointerdown="startResize($event,'right')" @keydown="resizeKeys($event,'right')"></div>
-        <aside v-if="showInformation&&activeWorkspaceTab==='objects'" class="information-pane" :style="{width:rightWidth+'px'}" aria-label="对象信息"><div class="information-tabs"><button :class="{active:informationTab==='info'}" @click="informationTab='info'">信息</button><button v-if="canShowDDL" :class="{active:informationTab==='ddl'}" @click="showDDL">DDL</button><button class="tiny-button" aria-label="关闭信息窗格" @click="showInformation=false"><X :size="12"/></button></div><div v-if="informationTab==='ddl'&&canShowDDL" class="ddl-panel"><span v-if="ddlLoading" role="status">正在读取表定义…</span><p v-else-if="ddlError" role="alert">{{ddlError}}</p><template v-else><button class="link-button ddl-copy-button" @click="copyDDL" :disabled="!ddlText||ddlCopying">复制表定义<CheckCircle2 v-if="ddlCopied" :key="ddlCopyVersion" :size="14" class="ddl-copy-complete" aria-hidden="true"/><span v-if="ddlCopied" class="ddl-copy-status" role="status">已复制表定义</span></button><p v-if="ddlCopyError" role="alert">{{ddlCopyError}}</p><pre>{{ddlText}}</pre></template></div><div v-else class="information-scroll"><div v-if="selected||selectedRow" class="information-heading"><DatabaseEngineIcon v-if="!selectedObject&&!selectedDatabase&&!selectedRow?.database" :engine="(selected||selectedRow?.profile)?.engine" :size="48" :state="live?'connected':'disconnected'"/><component v-else :is="selectedObject?Table2:Database" :size="48" :class="selectedObject?'category-tables':selectedDatabase||selectedRow?.database?databaseIconClass(selectedID,selectedDatabase||selectedRow?.database||''):'database-icon'"/><div><strong>{{informationName||selected?.name}}</strong><small>{{selectedObject?categoryName:selectedDatabase||selectedRow?.database?'数据库':engineLabel(selected||selectedRow?.profile)+' 连接'}}</small></div></div><div v-else class="information-placeholder"><Info :size="22"/><p>选择一个连接或对象<br/>查看详细信息</p></div><div v-if="selectedObject" class="information-context"><span><DatabaseEngineIcon :engine="selected?.engine" :size="14" :state="live?'connected':'disconnected'"/><span>{{selected?.name}}</span></span><span><Database :size="13"/><span>{{selectedDatabase}}</span></span></div><dl v-if="selected||selectedRow" class="information-details"><template v-if="selectedObject"><dt>行</dt><dd>{{selectedObject.rows||'—'}}<small v-if="selectedObject.rows">估计值</small></dd><dt>引擎</dt><dd>{{selectedObject.engine||'—'}}</dd><dt>自动递增值</dt><dd>{{selectedObject.autoIncrement||'—'}}</dd><dt>创建日期</dt><dd>{{selectedObject.createdAt||'—'}}</dd><dt>修改日期</dt><dd>{{selectedObject.modifiedAt||'—'}}</dd><dt>数据长度</dt><dd>{{bytesText(selectedObject.dataLength)}}</dd><dt>索引长度</dt><dd>{{bytesText(selectedObject.indexLength)}}</dd><dt>注释</dt><dd>{{selectedObject.comment||'—'}}</dd></template><template v-else-if="selectedDatabase||selectedRow?.database"><dt>数据库</dt><dd>{{selectedDatabase||selectedRow?.database}}</dd><dt>连接</dt><dd>{{selected?.name}}</dd><dt>服务器版本</dt><dd>{{live?.serverVersion||'—'}}</dd><dt>当前账户</dt><dd>{{live?.currentUser||'—'}}</dd><template v-if="selectedDatabase"><dt>对象分类</dt><dd>{{categoryName}}</dd><dt>已列出的对象</dt><dd>{{objects.length}}</dd></template></template><template v-else><dt>{{engineOf(selected||selectedRow?.profile)==='sqlite'?'数据库文件':'主机'}}</dt><dd>{{engineOf(selected||selectedRow?.profile)==='sqlite'?(selected||selectedRow?.profile)?.filePath:(selected||selectedRow?.profile)?.host}}</dd><template v-if="engineOf(selected||selectedRow?.profile)!=='sqlite'"><dt>端口</dt><dd>{{(selected||selectedRow?.profile)?.port}}</dd></template><dt>用户名</dt><dd>{{(selected||selectedRow?.profile)?.username}}</dd><dt>环境</dt><dd>{{envName((selected||selectedRow?.profile)?.environment??'')}}</dd><dt>状态</dt><dd>{{live?'已打开':'已关闭'}}</dd><dt>服务器版本</dt><dd>{{live?.serverVersion||'—'}}</dd><dt>密码保存</dt><dd>{{(selected||selectedRow?.profile)?.hasPassword?'系统凭据库':'不保存'}}</dd><dt>修改日期</dt><dd>{{dateText((selected||selectedRow?.profile)?.updatedAt??'')}}</dd><dt>备注</dt><dd>{{(selected||selectedRow?.profile)?.notes||'—'}}</dd></template></dl></div></aside>
+        <div v-if="informationVisible" class="pane-splitter" role="separator" aria-label="调整信息窗格宽度" aria-orientation="vertical" tabindex="0" :aria-valuenow="rightWidth" aria-valuemin="180" aria-valuemax="360" @pointerdown="startResize($event,'right')" @keydown="resizeKeys($event,'right')"></div>
+        <aside v-if="informationVisible" class="information-pane" :style="{width:rightWidth+'px'}" aria-label="对象信息">
+          <div class="information-tabs">
+            <button :class="{active:informationTab==='info'}" @click="informationTab='info'">信息</button>
+            <button v-if="ddlTarget" :class="{active:informationTab==='ddl'}" @click="showDDL">DDL</button>
+            <button v-if="!activeDesign" class="tiny-button" aria-label="关闭信息窗格" @click="showInformation=false"><X :size="12"/></button>
+          </div>
+          <div v-if="informationTab==='ddl'&&ddlTarget" class="ddl-panel">
+            <span v-if="ddlLoading" role="status">正在读取表定义…</span>
+            <p v-else-if="ddlError" role="alert">{{ddlError}}</p>
+            <template v-else>
+              <button class="link-button ddl-copy-button" @click="copyDDL" :disabled="!ddlText||ddlCopying">复制表定义<CheckCircle2 v-if="ddlCopied" :key="ddlCopyVersion" :size="14" class="ddl-copy-complete" aria-hidden="true"/><span v-if="ddlCopied" class="ddl-copy-status" role="status">已复制表定义</span></button>
+              <p v-if="ddlCopyError" role="alert">{{ddlCopyError}}</p>
+              <pre>{{ddlText}}</pre>
+            </template>
+          </div>
+          <div v-else class="information-scroll">
+            <div v-if="informationProfile||informationName" class="information-heading">
+              <DatabaseEngineIcon v-if="!informationObjectName&&!informationDatabase" :engine="informationProfile?.engine" :size="48" :state="informationSession?'connected':'disconnected'"/>
+              <component v-else :is="informationObjectName?Table2:Database" :size="48" :class="informationObjectName?'category-tables':databaseIconClass(informationProfile?.id??'',informationDatabase)"/>
+              <div><strong>{{informationName}}</strong><small>{{informationObjectName?(activeDesign?'表':categoryName):informationDatabase?'数据库':engineLabel(informationProfile)+' 连接'}}</small></div>
+            </div>
+            <div v-else class="information-placeholder"><Info :size="22"/><p>选择一个连接或对象<br/>查看详细信息</p></div>
+            <div v-if="informationObjectName" class="information-context">
+              <span><DatabaseEngineIcon :engine="informationProfile?.engine" :size="14" :state="informationSession?'connected':'disconnected'"/><span>{{informationProfile?.name}}</span></span>
+              <span><Database :size="13"/><span>{{informationDatabase}}</span></span>
+            </div>
+            <dl v-if="informationProfile||informationName" class="information-details">
+              <template v-if="informationObjectName">
+                <dt>行</dt><dd>{{informationObject?.rows||'—'}}<small v-if="informationObject?.rows">估计值</small></dd>
+                <dt>引擎</dt><dd>{{informationObject?.engine||'—'}}</dd>
+                <dt>自动递增值</dt><dd>{{informationObject?.autoIncrement||'—'}}</dd>
+                <dt>创建日期</dt><dd>{{informationObject?.createdAt||'—'}}</dd>
+                <dt>修改日期</dt><dd>{{informationObject?.modifiedAt||'—'}}</dd>
+                <dt>数据长度</dt><dd>{{bytesText(informationObject?.dataLength??'')}}</dd>
+                <dt>索引长度</dt><dd>{{bytesText(informationObject?.indexLength??'')}}</dd>
+                <dt>注释</dt><dd>{{informationObject?.comment||'—'}}</dd>
+              </template>
+              <template v-else-if="informationDatabase">
+                <dt>数据库</dt><dd>{{informationDatabase}}</dd>
+                <dt>连接</dt><dd>{{informationProfile?.name}}</dd>
+                <dt>服务器版本</dt><dd>{{informationSession?.serverVersion||'—'}}</dd>
+                <dt>当前账户</dt><dd>{{informationSession?.currentUser||'—'}}</dd>
+                <template v-if="selectedDatabase&&!activeDesign"><dt>对象分类</dt><dd>{{categoryName}}</dd><dt>已列出的对象</dt><dd>{{objects.length}}</dd></template>
+              </template>
+              <template v-else>
+                <dt>{{engineOf(informationProfile)==='sqlite'?'数据库文件':'主机'}}</dt><dd>{{engineOf(informationProfile)==='sqlite'?informationProfile?.filePath:informationProfile?.host}}</dd>
+                <template v-if="engineOf(informationProfile)!=='sqlite'"><dt>端口</dt><dd>{{informationProfile?.port}}</dd></template>
+                <dt>用户名</dt><dd>{{informationProfile?.username}}</dd>
+                <dt>环境</dt><dd>{{envName(informationProfile?.environment??'')}}</dd>
+                <dt>状态</dt><dd>{{informationSession?'已打开':'已关闭'}}</dd>
+                <dt>服务器版本</dt><dd>{{informationSession?.serverVersion||'—'}}</dd>
+                <dt>密码保存</dt><dd>{{informationProfile?.hasPassword?'系统凭据库':'不保存'}}</dd>
+                <dt>修改日期</dt><dd>{{dateText(informationProfile?.updatedAt??'')}}</dd>
+                <dt>备注</dt><dd>{{informationProfile?.notes||'—'}}</dd>
+              </template>
+            </dl>
+          </div>
+        </aside>
       </div>
-      <footer class="application-statusbar"><span>{{activeDocument?activeDocument.title:selectedTables.length?'已选择 '+selectedTables.length+' 个表':selectedRow?'已选择 1 项':objectsLoading?'正在读取…':'就绪'}}</span><span v-if="activeDocument" class="status-context"><DatabaseEngineIcon :engine="activeDocument.profile.engine" :size="14" :state="sessions[activeDocument.profile.id]?'connected':'disconnected'"/>{{activeDocument.profile.name}}<Database :size="12"/>{{activeDocument.database}}</span><span class="status-context" v-else-if="selected"><DatabaseEngineIcon :engine="selected.engine" :size="14" :state="live?'connected':'disconnected'"/>{{selected.name}}<template v-if="selectedDatabase"><Database :size="12"/>{{selectedDatabase}}</template></span><span class="status-security" :title="configPath"><ShieldCheck :size="12"/>本机存储</span><div v-show="activeWorkspaceTab==='objects'" class="view-buttons"><button :class="{active:viewMode==='icons'}" aria-label="图标视图" :aria-pressed="viewMode==='icons'" @click="viewMode='icons'"><LayoutGrid :size="13"/></button><button :class="{active:viewMode==='details'}" aria-label="详细信息视图" :aria-pressed="viewMode==='details'" @click="viewMode='details'"><List :size="13"/></button><button :class="{active:showInformation}" aria-label="显示或隐藏信息窗格" :aria-pressed="showInformation" @click="showInformation=!showInformation"><PanelRight :size="13"/></button></div></footer>
+      <footer class="application-statusbar"><span>{{activeDocument?activeDocument.title:selectedTables.length?'已选择 '+selectedTables.length+' 个表':selectedRow?'已选择 1 项':objectsLoading?'正在读取…':'就绪'}}</span><span v-if="activeDocument" class="status-context"><DatabaseEngineIcon :engine="activeDocument.profile.engine" :size="14" :state="sessions[activeDocument.profile.id]?'connected':'disconnected'"/>{{activeDocument.profile.name}}<Database :size="12"/>{{activeDocument.database}}</span><span class="status-context" v-else-if="selected"><DatabaseEngineIcon :engine="selected.engine" :size="14" :state="live?'connected':'disconnected'"/>{{selected.name}}<template v-if="selectedDatabase"><Database :size="12"/>{{selectedDatabase}}</template></span><span class="status-security" :title="configPath"><ShieldCheck :size="12"/>本机存储</span><div v-if="supportsInformation" class="view-buttons"><button v-if="!activeDesign" :class="{active:viewMode==='icons'}" aria-label="图标视图" :aria-pressed="viewMode==='icons'" @click="viewMode='icons'"><LayoutGrid :size="13"/></button><button v-if="!activeDesign" :class="{active:viewMode==='details'}" aria-label="详细信息视图" :aria-pressed="viewMode==='details'" @click="viewMode='details'"><List :size="13"/></button><button :class="{active:showInformation}" aria-label="显示或隐藏信息窗格" :aria-pressed="showInformation" @click="showInformation=!showInformation"><PanelRight :size="13"/></button></div></footer>
     </div>
     <DatabaseTools v-if="!nativeWindows&&databaseTool" :profile="databaseTool.profile" :database="databaseTool.database" :mode="databaseTool.mode" :table="databaseTool.table" :initialSQL="databaseTool.initialSQL" @close="closeDatabaseTool" @changed="databaseChanged"/>
     <ConnectionTypePicker v-if="!nativeWindows&&typePickerOpen" :recent="recentTypes" @choose="chooseConnectionType" @cancel="cancelTypePicker"/>

@@ -39,6 +39,7 @@ type Bridge = {
   CancelDatabaseTask(task:string):Promise<void>;OpenSQLFile():Promise<{path:string;text:string;statements:number}>;
   SaveDatabaseReport(name:string,text:string):Promise<string>;
   DumpDatabaseToFile(task:string,id:string,database:string,includeData:boolean):Promise<string>;
+  DumpTableToFile(task:string,id:string,database:string,table:string,includeData:boolean):Promise<string>;
   OpenCSVFile():Promise<{path:string;text:string}>;
   TransferFormats():Promise<TransferFormat[]>;SelectTransferFile(format:string):Promise<string>;
   InspectTransferSource(task:string,options:TransferOptions):Promise<string[]>;

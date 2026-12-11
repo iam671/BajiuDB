@@ -15,8 +15,13 @@ function adminQuery(mysqli $db,string $sql,int $limit=1000): array {
 }
 function adminText(string $value): string{return "CONVERT(X'".bin2hex($value)."' USING utf8mb4)";}
 function adminAppend(string &$text,string $more):void{if(strlen($text)+strlen($more)>50331648)throw new RuntimeException('Dump too large');$text.=$more;}
-function adminDump(mysqli $db,string $schema,bool $data):string{
-    $tables=adminQuery($db,'SHOW FULL TABLES FROM '.identifier($schema),10000);if($tables['truncated'])throw new RuntimeException('Too many tables');
+function adminDump(mysqli $db,string $schema,bool $data,?string $table=null):string{
+    $lookup=$table===null?'SHOW FULL TABLES FROM '.identifier($schema):
+        'SELECT TABLE_NAME,TABLE_TYPE FROM information_schema.TABLES WHERE BINARY TABLE_SCHEMA='.adminText($schema).
+        ' AND BINARY TABLE_NAME='.adminText($table)." AND TABLE_TYPE='BASE TABLE'";
+    $tables=adminQuery($db,$lookup,10000);
+    if($tables['truncated'])throw new RuntimeException('Too many tables');
+    if($table!==null&&count($tables['rows'])!==1)throw new RuntimeException('Table not found or not accessible');
     $text="-- Bajiu DB: tables and views only; routines/events/triggers excluded.\n-- InnoDB snapshot; concurrent DDL and nontransactional engines are not covered.\nSET NAMES utf8mb4;\nSET @BAJIU_OLD_FK=@@FOREIGN_KEY_CHECKS;\nSET FOREIGN_KEY_CHECKS=0;\n";
     $db->query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');$db->begin_transaction(MYSQLI_TRANS_START_READ_ONLY|MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT);
     try{foreach([false,true] as $view){if($view){foreach($tables['rows'] as $table){if($table[1]!=='VIEW')continue;$name=$table[0];$columns=adminQuery($db,'SELECT COLUMN_NAME,COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='.adminText($schema).' AND TABLE_NAME='.adminText($name).' ORDER BY ORDINAL_POSITION',10000);$definitions=array_map(fn($c)=>identifier($c[0]).' '.$c[1],$columns['rows']);if(!$definitions)throw new RuntimeException('Empty view');adminAppend($text,'CREATE TABLE '.identifier($name).' ('.implode(',',$definitions).");\n");}}foreach($tables['rows'] as $table){if(($table[1]==='VIEW')!==$view)continue;$name=$table[0];$kind=$view?'VIEW':'TABLE';
@@ -51,5 +56,9 @@ function databaseAdmin(mysqli $db,string $schema,array $request):array{
         foreach($queries as $sql){$result=adminQuery($db,$sql,10000);if($result['truncated'])throw new RuntimeException('Structure too large');$reply['results'][]=$result;}return $reply;
     }
     if($operation==='dump'){$reply['text']=adminDump($db,$schema,(bool)($request['includeData']??false));return $reply;}
+    if($operation==='dump-table'){
+        $reply['text']=adminDump($db,$schema,(bool)($request['includeData']??false),nameValue($request['name']??null));
+        return $reply;
+    }
     throw new InvalidArgumentException('operation');
 }

@@ -149,6 +149,26 @@ func runAdminSuite(t *testing.T, ctx context.Context, db adminDatabase, name str
 	if len(model.Results[0].Rows) != 5 {
 		t.Fatal("missing model tables/views")
 	}
+	for _, includeData := range []bool{false, true} {
+		dump := call(name, AdminRequest{Operation: "dump-table", Name: "parent", IncludeData: includeData})
+		if !strings.Contains(dump.Text, "CREATE TABLE `parent`") || strings.Count(dump.Text, "CREATE TABLE ") != 1 ||
+			strings.Contains(dump.Text, " VIEW ") || strings.Contains(dump.Text, "INSERT INTO `child`") {
+			t.Fatalf("single-table dump included the wrong objects (include rows: %v)", includeData)
+		}
+		wantRows := 0
+		if includeData {
+			wantRows = 2
+		}
+		if strings.Count(dump.Text, "INSERT INTO `parent`") != wantRows {
+			t.Fatalf("single-table dump returned the wrong rows (include rows: %v)", includeData)
+		}
+	}
+	for _, target := range []string{"", "missing_table", "active_parent"} {
+		result, err := db.Admin(ctx, name, AdminRequest{Operation: "dump-table", Name: target, IncludeData: true})
+		if err == nil && result.Error == "" || result.Text != "" {
+			t.Fatal("single-table dump accepted an invalid target", target)
+		}
+	}
 	dump := call(name, AdminRequest{Operation: "dump", IncludeData: true})
 	if !strings.Contains(dump.Text, "INSERT INTO") || !strings.Contains(dump.Text, "CREATE") {
 		t.Fatal("incomplete dump")
