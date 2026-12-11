@@ -2,7 +2,7 @@
 import {computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {Plus,Save,Trash2,RefreshCw,Search,ChevronLeft,ChevronRight,ChevronsLeft,LayoutGrid,List,Undo2,LoaderCircle,Square,Columns3,SlidersHorizontal,PanelRight,GitBranch,Check,RotateCcw,X,Pencil} from '@lucide/vue'
 import {api,errorText,type AdminRequest,type AdminResult,type Profile,type QueryResult} from './api'
-import {deleteRowsSQL,makeDraft,metadataSQL,pageSQL,readColumns,readIndexes,saveRowSQL,uniqueKey,type CellDraft,type TableColumn,type TableFilter,type TableFilterGroup,type TableIndex,type TableSection} from './tableEditing'
+import {deleteRowsSQL,makeDraft,metadataSQL,pageSQL,readColumns,readIndexes,saveRowSQL,uniqueKey,type CellDraft,type TableColumn,type TableFilter,type TableIndex,type TableSection} from './tableEditing'
 import {clampColumnWidth,defaultColumnWidth,readColumnLayout} from './tablePresentation'
 import {cellClipboardText,copyTableRecord,type TableCopyFormat} from './tableClipboard'
 import {useMenuDismissal} from './menuDismissal'
@@ -23,15 +23,14 @@ const selectedRows=ref(new Set<number>()),selectionAnchor=ref(-1)
 let cellBeforeEdit:CellDraft|undefined
 type CellRow=number|'new'
 let nextFilterID=0
-function emptyFilterRow():TableFilter&{id:number}{return {id:++nextFilterID,column:'',operator:'contains',value:''}}
+function emptyFilterRow():TableFilter&{id:number}{return {id:++nextFilterID,join:'AND',column:'',operator:'contains',value:''}}
 const filterRows=ref([emptyFilterRow()])
-const filterMatch=ref<TableFilterGroup['match']>('all')
-const appliedFilter=ref<TableFilterGroup>({match:'all',conditions:[]})
+const appliedFilter=ref<TableFilter[]>([])
 const filterOperators=[
  {value:'contains',label:'包含'},{value:'equal',label:'等于'},{value:'notEqual',label:'不等于'},
  {value:'greater',label:'大于'},{value:'less',label:'小于'},{value:'null',label:'为 NULL'},{value:'notNull',label:'非 NULL'},
 ] satisfies {value:TableFilter['operator'];label:string}[]
-const filterMatches=[{value:'all',label:'全部满足（AND）'},{value:'any',label:'任一满足（OR）'}]
+const filterJoins=['AND','OR']
 const keys=computed(()=>uniqueKey(columns.value,indexes.value)),rows=computed(()=>data.value?.rows??[]),hasNext=computed(()=>!!data.value?.truncated),dirty=computed(()=>isNew.value||JSON.stringify(draft.value)!==baseline.value)
 const keyIndexes=computed(()=>keys.value.map(name=>columns.value.findIndex(column=>column.name===name)))
 const hasRecord=computed(()=>draft.value.length===columns.value.length&&columns.value.length>0&&(isNew.value||!!original.value))
@@ -233,14 +232,14 @@ async function initialize(){
  columns.value=nextColumns;restoreColumnLayout();indexes.value=nextIndexes;foreignKeys.value=response.results[2];triggers.value=response.results[3];initialized=true
  if(sort.value&&!columns.value.some(c=>c.name===sort.value))sort.value='';filterSort.value=sort.value;filterDescending.value=descending.value
  const available=(condition:TableFilter)=>!condition.column||nextColumns.some(column=>column.name===condition.column)
- appliedFilter.value={match:appliedFilter.value.match,conditions:appliedFilter.value.conditions.filter(available)}
+ appliedFilter.value=appliedFilter.value.filter(available)
  filterRows.value=filterRows.value.filter(available)
  if(!filterRows.value.length)filterRows.value=[emptyFilterRow()]
  await loadPage(page.value);sessionChanged.value=false
 }
 function refresh(){guard(()=>perform(initialize),uncertain.value||sessionChanged.value||attemptedCurrentEdit())}
 function navigate(number:number){guard(()=>perform(()=>loadPage(number)))}
-function applySearch(filters:TableFilterGroup,sortColumn:string,sortDescending:boolean,onSuccess?:()=>void){
+function applySearch(filters:TableFilter[],sortColumn:string,sortDescending:boolean,onSuccess?:()=>void){
  guard(()=>perform(async()=>{
   const previous={filter:appliedFilter.value,sort:sort.value,descending:descending.value}
   appliedFilter.value=filters
@@ -256,13 +255,12 @@ function applySearch(filters:TableFilterGroup,sortColumn:string,sortDescending:b
  }))
 }
 function search(){
- const conditions=filterRows.value.map(({column,operator,value})=>({column,operator,value}))
- applySearch({match:filterMatch.value,conditions},filterSort.value,filterDescending.value)
+ const conditions=filterRows.value.map(({join,column,operator,value})=>({join,column,operator,value}))
+ applySearch(conditions,filterSort.value,filterDescending.value)
 }
 function resetSearch(){
- applySearch({match:'all',conditions:[]},'',false,()=>{
+ applySearch([], '', false,()=>{
   filterRows.value=[emptyFilterRow()]
-  filterMatch.value='all'
   filterSort.value=''
   filterDescending.value=false
  })
@@ -377,12 +375,13 @@ onUnmounted(()=>{disposed=true;window.clearTimeout(saveOnClickTimer);document.re
  <p v-if="sessionChanged&&connected" class="table-data-notice">连接会话已变化，请先点击“刷新”核对数据后再编辑。</p>
  <div v-if="section==='data'&&showFilters" class="table-data-filter">
   <div class="table-filter-actions">
-   <SearchableSelect :id="'data-filter-match-'+instanceID" label="条件匹配方式" :modelValue="filterMatch" :options="filterMatches"
-    :disabled="running" :allowCustom="false" @update:modelValue="filterMatch=$event==='any'?'any':'all'"/>
    <button class="native-button" @click="filterRows.push(emptyFilterRow())" :disabled="running||!columns.length"><Plus :size="13"/>添加条件</button>
   </div>
   <div class="table-filter-conditions" role="group" aria-label="筛选条件">
    <div v-for="(filter,index) in filterRows" :key="filter.id" class="table-filter-row">
+    <SearchableSelect v-if="index>0" :id="'data-filter-join-'+instanceID+'-'+filter.id" :label="'条件连接方式 '+(index+1)"
+     :modelValue="filter.join" :options="filterJoins" :disabled="running" :allowCustom="false" @update:modelValue="filter.join=$event==='OR'?'OR':'AND'"/>
+    <span v-else aria-hidden="true"></span>
     <SearchableSelect :id="'data-filter-column-'+instanceID+'-'+filter.id" :label="index===0?'筛选字段':'筛选字段 '+(index+1)" v-model="filter.column"
      :options="filterColumnOptions" :disabled="running" :allowCustom="false" @change="filter.operator='contains'"/>
     <SearchableSelect :id="'data-filter-operator-'+instanceID+'-'+filter.id" :label="index===0?'查询条件':'查询条件 '+(index+1)" :modelValue="filter.operator"

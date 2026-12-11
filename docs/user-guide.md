@@ -36,7 +36,7 @@ Existing-row editing requires a primary key or usable non-null unique key and th
 
 Click a column heading for descending order and click it again for ascending order. Use the × next to the sort arrow to restore the default order and keep the current filter.
 
-In **筛选 & 排序 (Filter & Sort)**, choose **添加条件 (Add condition)** to add rules. Match all rules (AND) or any rule (OR), then select **查询 (Search)** to apply. Use the × on a rule to remove it.
+In **筛选 & 排序 (Filter & Sort)**, choose **添加条件 (Add condition)** to add rules. Choose AND or OR for each rule after the first, then select **查询 (Search)** to apply. SQL evaluates AND before OR. Use the × on a rule to remove it.
 
 **开始事务 (Start transaction)** uses a dedicated session for eligible direct/SSH InnoDB tables. After saving inside a transaction, explicitly commit or roll back. PHP tunnels do not support these cross-request transactions. Rollback cannot undo already committed changes or guarantee reversal of nontransactional/trigger side effects; refresh after errors or cancellation to inspect server state.
 

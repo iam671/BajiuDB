@@ -5,8 +5,7 @@ export type TableSection='data'|'fields'|'indexes'|'foreignKeys'|'triggers'
 export interface TableColumn{name:string;type:string;nullable:boolean;key:string;defaultValue:string|null;extra:string;comment:string;generated:boolean;binary:boolean;spatial:boolean}
 export interface TableIndex{name:string;unique:boolean;type:string;columns:string[];parts:string[]}
 export interface CellDraft{mode:'value'|'null'|'default';value:string}
-export interface TableFilter{column:string;operator:'contains'|'equal'|'notEqual'|'greater'|'less'|'null'|'notNull';value:string}
-export interface TableFilterGroup{match:'all'|'any';conditions:TableFilter[]}
+export interface TableFilter{join:'AND'|'OR';column:string;operator:'contains'|'equal'|'notEqual'|'greater'|'less'|'null'|'notNull';value:string}
 export function resultRecords(result:QueryResult|undefined){return (result?.rows??[]).map(row=>Object.fromEntries((result?.columns??[]).map((name,i)=>[name,row[i]??null])))}
 export function readColumns(result:QueryResult|undefined):TableColumn[]{return resultRecords(result).map(r=>{const type=r.Type??'',spatial=/^(geometry|point|linestring|polygon|multipoint|multilinestring|multipolygon|geometrycollection)\b/i.test(type);return {name:r.Field??'',type,nullable:r.Null==='YES',key:r.Key??'',defaultValue:r.Default??null,extra:r.Extra??'',comment:r.Comment??'',generated:/(?:VIRTUAL|STORED) GENERATED/i.test(r.Extra??''),binary:spatial||/^(?:(?:tiny|medium|long)?blob|(?:var)?binary|bit)\b/i.test(type),spatial}})}
 export function readIndexes(result:QueryResult|undefined):TableIndex[]{const groups=new Map<string,TableIndex>();for(const r of resultRecords(result).sort((a,b)=>(a.Key_name??'').localeCompare(b.Key_name??'')||Number(a.Seq_in_index)-Number(b.Seq_in_index))){const name=r.Key_name??'';let index=groups.get(name);if(!index){index={name,unique:r.Non_unique==='0',type:r.Index_type??'',columns:[],parts:[]};groups.set(name,index)}if(r.Column_name)index.columns.push(r.Column_name);index.parts.push((r.Column_name??r.Expression??'表达式')+(r.Sub_part?' ('+r.Sub_part+')':''))}return [...groups.values()]}
@@ -32,11 +31,14 @@ function filterConditionSQL(filter:TableFilter,columns:TableColumn[]){
  if(filter.operator==='null'||filter.operator==='notNull')return qi(column.name)+(filter.operator==='null'?' IS NULL':' IS NOT NULL')
  return qi(column.name)+comparisonOperators[filter.operator]+literal(column,filter.value)
 }
-export function pageSQL(database:string,table:string,columns:TableColumn[],keys:string[],page:number,filters:TableFilterGroup,sort:string,descending:boolean,query?:EditableQuery){
+export function pageSQL(database:string,table:string,columns:TableColumn[],keys:string[],page:number,filters:TableFilter[],sort:string,descending:boolean,query?:EditableQuery){
  if(!Number.isSafeInteger(page)||page<1||page>1000000)throw new Error('页码须为 1–1,000,000')
  if(!columns.length)throw new Error('请先读取表字段')
- const matching=filters.conditions.map(filter=>filterConditionSQL(filter,columns)).filter(Boolean)
-  .map(condition=>'('+condition+')').join(filters.match==='any'?' OR ':' AND ')
+ const conditions=filters.flatMap(filter=>{
+  const sql=filterConditionSQL(filter,columns)
+  return sql?[{sql,join:filter.join}]:[]
+ })
+ const matching=conditions.map(({sql,join},index)=>(index?(join==='OR'?' OR ':' AND '):'')+'('+sql+')').join('')
  const scope=query?queryPageScope(query,page):undefined
  const where=[scope?.where,matching].filter(Boolean).map(part=>'('+part+')').join(' AND ')
  // ORDER BY must use the native column, not the text alias in the SELECT list.
