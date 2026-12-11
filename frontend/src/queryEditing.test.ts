@@ -7,7 +7,7 @@ it('maps aliases to source fields and reads hidden keys/full snapshots with the 
  const plan=editableQuery("SELECT t.name AS display_name,t.amount FROM qa.items AS t WHERE t.amount >= 5 AND t.name <> 'a''b' ORDER BY display_name DESC LIMIT 20 OFFSET 7;",'default')!
  expect(queryProjection(plan,columns)).toEqual([{index:1,label:'display_name'},{index:2,label:'amount'}])
  const sql=pageSQL(plan.database,plan.table,columns,['id'],1,{column:'name',operator:'contains',value:'draft'},'',false,plan)
- expect(sql).toContain('CONVERT(`id` USING utf8mb4) AS `id`');expect(sql).toContain('FROM `qa`.`items` AS `t`');expect(sql).toContain("WHERE (t . amount >= 5 AND t . name <> 'a''b') AND (");expect(sql).toContain('ORDER BY `name` DESC LIMIT 20 OFFSET 7;')
+ expect(sql).toContain('CONVERT(`id` USING utf8mb4) AS `id`');expect(sql).toContain('FROM `qa`.`items` AS `t`');expect(sql).toContain("WHERE (t . amount >= 5 AND t . name <> 'a''b') AND (");expect(sql).toContain('ORDER BY `t`.`name` DESC,`t`.`id` ASC LIMIT 20 OFFSET 7;')
  const original=['18446744073709551615','old','999999999999999999.99'],draft=makeDraft(columns,original);draft[1]={mode:'value',value:'new'}
  const update=saveRowSQL('qa','items',columns,['id'],original,draft)
  expect(update).toMatch(/^UPDATE `qa`.`items` SET `name`=/);expect(update).toContain('`id` <=>');expect(update).toContain('CAST(CONVERT(`amount` USING utf8mb4) AS BINARY)');expect(update).toMatch(/LIMIT 1;$/)

@@ -46,7 +46,7 @@ onUnmounted(()=>{disposed=true;if(task)void api.CancelDatabaseTask(task).catch((
 </script>
 <template><div class="query-editor-panel" @keydown="keys">
  <div class="query-editor-toolbar" role="toolbar" aria-label="查询操作">
-  <button class="native-button default-button" :disabled="running||!connected||!sql.trim()" @click="execute"><Play :size="14"/>执行（选中或全部）</button>
+  <button class="native-button default-button" :disabled="running||!connected||!sql.trim()" data-preserve-record-draft @click="execute"><Play :size="14"/>执行（选中或全部）</button>
   <button class="native-button" :disabled="!running||stopping" @click="cancel"><Square :size="12"/>{{stopping?'正在停止…':'停止'}}</button>
   <span class="query-editor-target"><DatabaseEngineIcon :engine="profile.engine" :size="15" :state="connected?'connected':'disconnected'"/>{{profile.name}}<Database :size="13"/>{{database}}</span>
  </div>

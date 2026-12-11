@@ -27,12 +27,14 @@ Right-click a workspace tab to close other tabs, all tabs or that tab. The **对
 Grid view is the default. Use the icons after the pagination information to switch to form view. Data pages contain up to 1,000 records; scrolling is virtualized. Drag column boundaries to resize; widths/visibility are remembered for that connection, database and table.
 
 1. Click a cell to select it; double-click to edit that cell.
-2. Enter finishes editing, Shift+Enter inserts a newline and Esc cancels the current cell change. Finishing an edit only updates the draft.
-3. Use **保存 (Save)** to write the draft, **新增 (Add)** to insert a row or **删除 (Delete)** to remove selected records. Tab/Shift+Tab moves through editable fields.
+2. Enter finishes editing, Shift+Enter inserts a newline and Esc cancels the current cell change. Clicking elsewhere after editing an existing record saves the change automatically. If saving fails, the draft stays available.
+3. Use **新增 (Add)** to fill in a new record, Tab/Shift+Tab to move between fields, and **保存 (Save)** to insert it. **删除 (Delete)** removes selected records.
 4. The cell context menu can copy the full value, generate copy-as SQL/tab-separated text, set an empty string/NULL, generate UUID or refresh. Copy-as SQL is not executed automatically.
 5. Use **单元格编辑器 (Cell editor)** or the editing cell's **…** button for full text, calendars, typed values and JSON/HEX tools.
 
 Existing-row editing requires a primary key or usable non-null unique key and the original record snapshot. Tables without one allow inserts but keep existing rows read-only. BIGINT/DECIMAL values are retained as text rather than rounded JavaScript numbers. Spatial values are read-only in the data editor.
+
+Click a column heading for descending order and click it again for ascending order. Use the × next to the sort arrow to restore the default order and keep the current filter.
 
 **开始事务 (Start transaction)** uses a dedicated session for eligible direct/SSH InnoDB tables. After saving inside a transaction, explicitly commit or roll back. PHP tunnels do not support these cross-request transactions. Rollback cannot undo already committed changes or guarantee reversal of nontransactional/trigger side effects; refresh after errors or cancellation to inspect server state.
 
@@ -49,6 +51,8 @@ The console is an SQL interface, not a system shell. Each query/console submissi
 Choose **新建表 (New table)** or **设计表 (Design table)**. Work in the fields, indexes, foreign keys, triggers, options, comments and SQL-preview sections. Field properties follow the data type; text fields offer searchable charset/collation choices. New text fields initially follow the database/table defaults, while existing definitions retain their actual settings.
 
 Adding fields can suggest a type/length from common names; explicit manual choices take precedence. Index fields can be selected, reordered and assigned prefix lengths/sort directions. The grid and lower property area can be resized without modifying the schema draft.
+
+Edit multiline field comments in the **注释 (Comment)** column immediately to the right of **键 (Key)**.
 
 Save executes the design directly. An unnamed new table prompts for a name; deletion of a design item always needs confirmation. Saving keeps the current section open. If the server structure changed, the designer reloads it, stops the stale save and retains the previous draft SQL for inspection. DDL may partially complete; server errors show details instead of promising rollback.
 

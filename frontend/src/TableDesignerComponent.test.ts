@@ -81,8 +81,8 @@ describe('designer controls',()=>{
   checkbox('填充零')!.click();await settle();expect(checkbox('无符号')!.checked).toBe(true)
   checkbox('自动递增')!.click();await settle();expect(root.querySelector<HTMLInputElement>('[aria-label="字段默认值"]')!.disabled).toBe(true)
   await input('字段 1 类型','timestamp');expect(checkbox('自动递增')).toBeUndefined();expect(checkbox('根据当前时间戳更新')).toBeDefined();checkbox('根据当前时间戳更新')!.click();await settle()
-  await input('字段默认值','CURRENT_TIMESTAMP');await input('value长度','3');await input('字段注释','all types');await click('SQL 预览');expect(root.querySelector('textarea')?.value).toContain('DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)');expect(root.querySelector('textarea')?.value).not.toMatch(/UNSIGNED|ZEROFILL|AUTO_INCREMENT/)
-  await click('字段');await input('字段 1 类型','date');expect(checkbox('根据当前时间戳更新')).toBeUndefined();expect(root.querySelector<HTMLTextAreaElement>('[aria-label="字段注释"]')!.value).toBe('all types')
+  await input('字段默认值','CURRENT_TIMESTAMP');await input('value长度','3');await input('字段 1 注释','all types');await click('SQL 预览');expect(root.querySelector('textarea')?.value).toContain('DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)');expect(root.querySelector('textarea')?.value).not.toMatch(/UNSIGNED|ZEROFILL|AUTO_INCREMENT/)
+  await click('字段');await input('字段 1 类型','date');expect(checkbox('根据当前时间戳更新')).toBeUndefined();expect(root.querySelector<HTMLTextAreaElement>('[aria-label="字段 1 注释"]')!.value).toBe('all types')
   await input('字段 1 类型','varchar');expect(root.querySelector('[aria-label="字段字符集"]')).not.toBeNull();expect(checkbox('填充零')).toBeUndefined()
   expect(commands.some(sql=>sql.includes('CREATE TABLE')||sql.includes('ALTER TABLE'))).toBe(false)
  })
@@ -99,7 +99,8 @@ describe('designer controls',()=>{
   expect(commands.some(sql=>sql.includes('CREATE TABLE')||sql.includes('ALTER TABLE'))).toBe(false)
  })
  it('inherits database defaults, allows multiline comments and saves directly without a confirmation event',async()=>{
-  await mount();expect(root.querySelector<HTMLInputElement>('[aria-label="字段字符集"]')?.value).toBe('utf8mb4');expect(root.querySelector<HTMLInputElement>('[aria-label="字段排序规则"]')?.value).toBe(schema);expect(root.querySelector('select')).toBeNull();await input('字段 1 名称','title');await input('字段注释','first line\nsecond line');await click('选项');await input('表名','notes');await click('保存');expect(confirmations).toHaveLength(0);expect(saved).toEqual(['notes']);expect(commands.some(sql=>sql.includes('CREATE TABLE'))).toBe(true);expect(ddl).toContain("COMMENT 'first line\nsecond line'")
+  await mount();expect(Array.from(root.querySelectorAll('[aria-label="字段设计"] th')).slice(-2).map(node=>node.textContent)).toEqual(['键','注释']);expect(root.querySelector('[aria-label="字段设计"] td:last-child textarea')?.getAttribute('aria-label')).toBe('字段 1 注释')
+  expect(root.querySelector<HTMLInputElement>('[aria-label="字段字符集"]')?.value).toBe('utf8mb4');expect(root.querySelector<HTMLInputElement>('[aria-label="字段排序规则"]')?.value).toBe(schema);expect(root.querySelector('select')).toBeNull();await input('字段 1 名称','title');await input('字段 1 注释','first line\nsecond line');await click('选项');await input('表名','notes');await click('保存');expect(confirmations).toHaveLength(0);expect(saved).toEqual(['notes']);expect(commands.some(sql=>sql.includes('CREATE TABLE'))).toBe(true);expect(ddl).toContain("COMMENT 'first line\nsecond line'")
  })
  it('confirms removal of every unsaved field, index, foreign key and trigger before changing the draft',async()=>{
   await mount();await click('删除字段');expect(confirmations).toHaveLength(1);expect(root.querySelectorAll('[aria-label="字段设计"] tbody tr')).toHaveLength(1);await confirmations.at(-1)!.action();await settle();expect(root.querySelectorAll('[aria-label="字段设计"] tbody tr')).toHaveLength(0)

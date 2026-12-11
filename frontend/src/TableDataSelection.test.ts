@@ -7,6 +7,7 @@ import {sqlText} from './tableData'
 
 type Confirmation={title:string;body:string;label:string;action:()=>void|Promise<void>}
 let app:App|undefined,root:HTMLDivElement,confirm:ReturnType<typeof vi.fn<(request:Confirmation)=>void>>,admin:ReturnType<typeof vi.fn>,records:(string|null)[][],affected:string,failure:string,keyAvailable:boolean
+let afterUpdate:()=>void,updateError:string
 const result=(columns:string[],rows:(string|null)[][]):QueryResult=>({columns,rows,affected:'0',truncated:false})
 const fields=result(['Field','Type','Null','Key','Default','Extra','Comment'],[['id','bigint unsigned','NO','PRI',null,'',''],['value','varchar(100)','YES','',null,'','']])
 const state=reactive({sessionKey:'qa-session',refreshKey:0})
@@ -16,7 +17,7 @@ const rows=()=>Array.from(root.querySelectorAll<HTMLElement>('.table-data-grid t
 const selected=()=>rows().filter(r=>r.getAttribute('aria-selected')==='true').map(r=>Number(r.getAttribute('aria-rowindex'))-2)
 async function click(index:number,options:MouseEventInit={},cell=false){rows().find(row=>Number(row.getAttribute('aria-rowindex'))===index+2)!.querySelectorAll('td')[cell?2:0]!.dispatchEvent(new MouseEvent('click',{bubbles:true,...options}));await settle()}
 beforeEach(()=>{
- root=document.createElement('div');document.body.append(root);localStorage.clear();confirm=vi.fn();affected='2';failure='';keyAvailable=true;state.sessionKey='qa-session';state.refreshKey=0
+ root=document.createElement('div');document.body.append(root);localStorage.clear();confirm=vi.fn();affected='2';failure='';keyAvailable=true;state.sessionKey='qa-session';state.refreshKey=0;afterUpdate=()=>{};updateError=''
  records=Array.from({length:8},(_,i)=>[(18446744073709551600n+BigInt(i)).toString(),i===1?null:'value-'+i])
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}})
  admin=vi.fn(async(_task:string,_id:string,_db:string,req:AdminRequest)=>{
@@ -24,6 +25,7 @@ beforeEach(()=>{
   if(req.operation==='transaction-begin')return {completed:1,error:'',results:[],transactionId:'qa-transaction',transactionActive:true}
   if(sql.startsWith('SHOW FULL'))return {completed:4,error:'',results:[fields,result(['Non_unique','Key_name','Seq_in_index','Column_name','Index_type'],keyAvailable?[['0','PRIMARY','1','id','BTREE']]:[]),result([],[]),result([],[])],transactionActive:!!req.transactionId}
   if(sql.startsWith('DELETE')){if(!failure)records=records.slice(Number(affected));return {completed:failure?0:1,error:failure,results:[{...result([],[]),affected}],transactionActive:!!req.transactionId}}
+  if(sql.startsWith('UPDATE')){if(!updateError)afterUpdate();return {completed:updateError?0:1,error:updateError,results:[{...result([],[]),affected:updateError?'0':'1'}],transactionActive:!!req.transactionId}}
   return {completed:1,error:'',results:[result(['id','value'],records.map(r=>[...r]))],transactionActive:!!req.transactionId}
  })
  window.go={main:{App:{DatabaseAdmin:admin,CancelDatabaseTask:vi.fn(async()=>{})} as never}}
@@ -31,6 +33,12 @@ beforeEach(()=>{
 afterEach(()=>{app?.unmount();root.remove();delete window.go;vi.unstubAllGlobals()})
 async function mount(){app=createApp({render:()=>h(TableDataEditor,{...state,profile:{...defaults(),id:'qa'},database:'qa_db',table:'items',section:'data',active:true,connected:true,onConfirm:request=>confirm(request)})});app.mount(root);await settle()}
 const deletes=()=>admin.mock.calls.filter(call=>call[3].sql?.startsWith('DELETE'))
+const updates=()=>admin.mock.calls.filter(call=>call[3].sql?.startsWith('UPDATE'))
+async function editFirstValue(value:string){
+ rows()[0]!.querySelectorAll('td')[2]!.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await settle()
+ const input=root.querySelector<HTMLTextAreaElement>('.grid-cell-editor textarea')!
+ input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await settle()
+}
 it('selects/toggles individual rows and ranges through cells or row numbers, preserving right-click selection',async()=>{
  await mount();await click(0);await click(2,{ctrlKey:true},true);expect(selected()).toEqual([0,2]);await click(0,{ctrlKey:true});expect(selected()).toEqual([2]);await click(1);await click(4,{shiftKey:true},true);expect(selected()).toEqual([1,2,3,4]);await click(6,{ctrlKey:true});await click(7,{ctrlKey:true,shiftKey:true});expect(selected()).toEqual([1,2,3,4,6,7])
  rows()[2]!.querySelector('td[id]')!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));await settle();expect(selected()).toEqual([1,2,3,4,6,7]);expect(deletes()).toHaveLength(0)
@@ -40,9 +48,38 @@ it('does not delete before confirmation; executes one bounded snapshot DELETE fo
  await mount();await click(0);await click(1,{ctrlKey:true});button('删除').click();await settle();expect(confirm).toHaveBeenCalledOnce();expect(confirm.mock.calls[0]![0].title).toContain('2 条记录');expect(deletes()).toHaveLength(0)
  await confirm.mock.calls[0]![0].action();await settle();expect(deletes()).toHaveLength(1);const sql=deletes()[0]![3].sql!;expect(sql).toContain('DELETE FROM `qa_db`.`items` WHERE ');expect(sql).toContain(' OR ');expect(sql).toContain(sqlText('18446744073709551600'));expect(sql).toContain(sqlText('18446744073709551601'));expect(sql).not.toContain(sqlText('18446744073709551602'));expect(sql).toContain('CAST(NULL AS BINARY)');expect(sql).toMatch(/LIMIT 2;$/);expect(root.textContent).toContain('已删除 2 条记录');expect(selected()).toEqual([0])
 })
-it('protects an unsaved cell when a modified selection would change the active row',async()=>{
- await mount();rows()[0]!.querySelectorAll('td')[2]!.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await settle();const input=root.querySelector<HTMLTextAreaElement>('.grid-cell-editor textarea')!;input.value='unsaved';input.dispatchEvent(new Event('input',{bubbles:true}));await settle()
- await click(2,{ctrlKey:true});expect(confirm.mock.calls[0]![0].title).toContain('放弃');expect(selected()).toEqual([0]);expect(root.textContent).toContain('未保存');expect(deletes()).toHaveLength(0);await confirm.mock.calls[0]![0].action();await settle();expect(selected()).toEqual([0,2])
+it('saves on a row click and follows the intended selection by key when the page reorders',async()=>{
+ await mount();await editFirstValue('edited');expect(updates()).toHaveLength(0)
+ afterUpdate=()=>{records[0]![1]='edited';records.reverse()}
+ await click(2,{ctrlKey:true},true);expect(confirm).not.toHaveBeenCalled();expect(updates()).toHaveLength(1)
+ expect(updates()[0]![3].sql).toContain('SET `value`='+sqlText('edited'));expect(updates()[0]![3].sql).toMatch(/LIMIT 1;$/)
+ expect(selected()).toEqual([5,7]);expect(rows()[5]!.querySelector('.cell-selected')?.textContent).toContain('value-2');expect(rows()[7]!.textContent).toContain('edited')
+})
+it('saves on a click outside the grid but performs no write for an unchanged value or Escape',async()=>{
+ await mount();await editFirstValue('value-0');const calls=admin.mock.calls.length
+ document.body.click();await new Promise(resolve=>setTimeout(resolve,0));await settle();expect(admin).toHaveBeenCalledTimes(calls)
+ await editFirstValue('cancelled');document.activeElement?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await settle()
+ document.body.click();await new Promise(resolve=>setTimeout(resolve,0));await settle();expect(updates()).toHaveLength(0)
+ await editFirstValue('saved outside');afterUpdate=()=>{records[0]![1]='saved outside'};document.body.click()
+ await vi.waitFor(()=>expect(rows()[0]?.textContent).toContain('saved outside'));expect(updates()).toHaveLength(1);expect(confirm).not.toHaveBeenCalled()
+})
+it('retains the original draft and does not move to another record or retry automatically after a save error',async()=>{
+ await mount();await editFirstValue('invalid');updateError='duplicate entry';await click(2,{},true)
+ expect(confirm).not.toHaveBeenCalled();expect(selected()).toEqual([0]);expect(root.querySelector('[role="alert"]')?.textContent).toContain('duplicate entry');expect(rows()[0]?.textContent).toContain('invalid')
+ document.body.click();await new Promise(resolve=>setTimeout(resolve,0));await click(2,{},true);expect(updates()).toHaveLength(1)
+})
+it('automatically saves an edited value inside the current transaction and leaves it uncommitted',async()=>{
+ await mount();button('开始事务').click();await settle();await editFirstValue('pending commit');await click(1)
+ expect(updates()).toHaveLength(1);expect(updates()[0]![3].transactionId).toBe('qa-transaction');expect(root.textContent).toContain('尚未提交');expect(admin.mock.calls.some(call=>call[3].operation==='transaction-commit')).toBe(false)
+})
+it('sorts native column values descending first, then ascending, and clears back to the default without removing the filter',async()=>{
+ await mount();button('筛选 & 排序').click();await settle();const filter=root.querySelector<HTMLInputElement>('[aria-label="查询内容"]')!
+ filter.value='value';filter.dispatchEvent(new Event('input',{bubbles:true}));await settle();button('查询').click();await settle()
+ const heading=Array.from(root.querySelectorAll<HTMLButtonElement>('.table-sort-button')).find(node=>node.textContent==='value')!
+ heading.click();await settle();expect(heading.closest('th')?.getAttribute('aria-sort')).toBe('descending');expect(admin.mock.calls.at(-1)![3].sql).toContain('ORDER BY `items`.`value` DESC,`items`.`id` ASC')
+ heading.click();await settle();expect(heading.closest('th')?.getAttribute('aria-sort')).toBe('ascending');expect(admin.mock.calls.at(-1)![3].sql).toContain('ORDER BY `items`.`value` ASC,`items`.`id` ASC')
+ root.querySelector<HTMLButtonElement>('[aria-label="清除排序"]')!.click();await settle();const sql=admin.mock.calls.at(-1)![3].sql
+ expect(sql).toContain('WHERE');expect(sql).toContain(sqlText('value'));expect(sql).toContain('ORDER BY `items`.`id` ASC LIMIT');expect(root.querySelector('[aria-label="清除排序"]')).toBeNull();expect(heading.closest('th')?.hasAttribute('aria-sort')).toBe(false)
 })
 it('rejects a stale confirmation after a session change or page refresh',async()=>{
  await mount();await click(1,{ctrlKey:true});button('删除').click();await settle();const old=confirm.mock.calls.at(-1)![0];state.sessionKey='replacement-session';await settle();await old.action();await settle();expect(deletes()).toHaveLength(0)

@@ -26,10 +26,13 @@ export function pageSQL(database:string,table:string,columns:TableColumn[],keys:
  let where=''
  if(filter.operator==='null'||filter.operator==='notNull'){if(!filter.column)throw new Error('请先选择筛选字段');where=qi(selected[0]!.name)+(filter.operator==='null'?' IS NULL':' IS NOT NULL')}
  else if(filter.value!==''||(filter.column&&filter.operator!=='contains')){const operators:Record<string,string>={equal:'=',notEqual:'<>',greater:'>',less:'<'};where=selected.map(column=>filter.operator==='contains'?'LOCATE('+sqlText(filter.value)+','+readExpression(column)+')>0':qi(column.name)+(operators[filter.operator]??'=')+literal(column,filter.value)).map(text=>'('+text+')').join(' OR ')}
- const order=sort?columns.filter(c=>c.name===sort).map(c=>c.name):keys
  const scope=query?queryPageScope(query,page):undefined
  if(scope?.where)where='('+scope.where+')'+(where?' AND ('+where+')':'')
- const ordering=!sort&&scope?.order?scope.order:order.map(name=>qi(name)+(descending?' DESC':' ASC')).join(',')
+ // ORDER BY must use the native column, not the text alias in the SELECT list.
+ const source=query?.alias?qi(query.alias):qi(table)
+ const order=sort&&columns.some(c=>c.name===sort)?[{name:sort,descending}]:query?.order??[]
+ const stableOrder=[...order,...keys.filter(key=>!order.some(item=>item.name===key)).map(name=>({name,descending:false}))]
+ const ordering=stableOrder.map(item=>source+'.'+qi(item.name)+(item.descending?' DESC':' ASC')).join(',')
  return 'SELECT '+columns.map(c=>readExpression(c)+' AS '+qi(c.name)).join(',')+' FROM '+tableName(database,table)+(scope?.alias??'')+(where?' WHERE '+where:'')+(ordering?' ORDER BY '+ordering:'')+' LIMIT '+(scope?.limit??1001)+' OFFSET '+(scope?.offset??((page-1)*1000))+';'
 }
 function literal(column:TableColumn,value:string|null){if(value===null)return 'NULL';if(!column.binary)return sqlText(value);const hex=value.replace(/^0x/i,'');if(hex.length%2||!/^[a-f0-9]*$/i.test(hex))throw new Error(column.name+' 需要偶数位十六进制内容');if(/^bit\b/i.test(column.type)){if(hex.length>16)throw new Error(column.name+' 的 BIT 值最多为 8 字节');return hex?BigInt('0x'+hex).toString():'0'}return "X'"+hex+"'"}

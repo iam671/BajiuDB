@@ -88,5 +88,5 @@ export function queryPageScope(plan:EditableQuery,page:number){
  const start=BigInt(page-1)*1000n,remaining=plan.limit===undefined?1001n:BigInt(plan.limit)-start
  if(remaining<0n)throw Error('页码超出查询 LIMIT 范围')
  const offset=BigInt(plan.offset)+start;if(offset>18446744073709551615n)throw Error('查询偏移量过大')
- return {alias:plan.alias?' AS '+qi(plan.alias):'',where:plan.where,order:plan.order.map(o=>qi(o.name)+(o.descending?' DESC':' ASC')).join(','),limit:(remaining<1001n?remaining:1001n).toString(),offset:offset.toString()}
+ return {alias:plan.alias?' AS '+qi(plan.alias):'',where:plan.where,limit:(remaining<1001n?remaining:1001n).toString(),offset:offset.toString()}
 }
