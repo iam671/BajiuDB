@@ -1,16 +1,34 @@
 import {expect,it} from 'vitest'
 import {editableQuery,queryPageScope,queryProjection} from './queryEditing'
 import {pageSQL,saveRowSQL,makeDraft,type TableColumn} from './tableEditing'
+import {sqlText} from './tableData'
 const column=(name:string,type='varchar(50)'):TableColumn=>({name,type,nullable:false,key:'',defaultValue:null,extra:'',comment:'',generated:false,binary:false,spatial:false})
 const columns=[column('id','bigint unsigned'),column('name'),column('amount','decimal(20,2)')]
 it('maps aliases to source fields and reads hidden keys/full snapshots with the original predicates, order and limit',()=>{
  const plan=editableQuery("SELECT t.name AS display_name,t.amount FROM qa.items AS t WHERE t.amount >= 5 AND t.name <> 'a''b' ORDER BY display_name DESC LIMIT 20 OFFSET 7;",'default')!
  expect(queryProjection(plan,columns)).toEqual([{index:1,label:'display_name'},{index:2,label:'amount'}])
- const sql=pageSQL(plan.database,plan.table,columns,['id'],1,{column:'name',operator:'contains',value:'draft'},'',false,plan)
+ const sql=pageSQL(plan.database,plan.table,columns,['id'],1,{match:'all',conditions:[{column:'name',operator:'contains',value:'draft'}]},'',false,plan)
  expect(sql).toContain('CONVERT(`id` USING utf8mb4) AS `id`');expect(sql).toContain('FROM `qa`.`items` AS `t`');expect(sql).toContain("WHERE (t . amount >= 5 AND t . name <> 'a''b') AND (");expect(sql).toContain('ORDER BY `t`.`name` DESC,`t`.`id` ASC LIMIT 20 OFFSET 7;')
  const original=['18446744073709551615','old','999999999999999999.99'],draft=makeDraft(columns,original);draft[1]={mode:'value',value:'new'}
  const update=saveRowSQL('qa','items',columns,['id'],original,draft)
  expect(update).toMatch(/^UPDATE `qa`.`items` SET `name`=/);expect(update).toContain('`id` <=>');expect(update).toContain('CAST(CONVERT(`amount` USING utf8mb4) AS BINARY)');expect(update).toMatch(/LIMIT 1;$/)
+})
+it('groups OR conditions inside the original query scope and quotes names and literal values',()=>{
+ const plan=editableQuery('SELECT * FROM items WHERE id > 100','qa')!
+ const value="O'Reilly OR 1=1"
+ const sql=pageSQL('qa','items',[...columns,column('odd`name')],['id'],1,{match:'any',conditions:[
+  {column:'name',operator:'equal',value},{column:'odd`name',operator:'notNull',value:''},{column:'',operator:'contains',value:''},
+ ]},'',false,plan)
+ expect(sql).toContain('WHERE (id > 100) AND ((`name`='+sqlText(value)+') OR (`odd``name` IS NOT NULL)) ORDER BY')
+ expect(sql).not.toContain(value)
+})
+it('keeps a search across all columns grouped with other conditions and distinguishes empty text from NULL',()=>{
+ const value='check',term=sqlText(value)
+ const sql=pageSQL('qa','items',columns,['id'],1,{match:'all',conditions:[
+  {column:'',operator:'contains',value},{column:'name',operator:'equal',value:''},{column:'amount',operator:'null',value:''},
+ ]},'',false)
+ const anyColumn=columns.map(col=>'LOCATE('+term+',CONVERT(`'+col.name+'` USING utf8mb4))>0').join(' OR ')
+ expect(sql).toContain('WHERE (('+anyColumn+') AND (`name`='+sqlText('')+') AND (`amount` IS NULL))')
 })
 it.each(['SELECT DISTINCT name FROM items','SELECT count(*) FROM items','SELECT name FROM items JOIN other ON items.id=other.id','SELECT name FROM items UNION SELECT name FROM other','SELECT name FROM items WHERE id IN (SELECT id FROM other)','SELECT name FROM items WHERE sleep(1)=0','SELECT name FROM items GROUP BY name','SELECT name FROM items; DELETE FROM items','SELECT name FROM items -- comment','SELECT name FROM items WHERE name="ambiguous"',"SELECT name FROM items WHERE name='a\\b'",'SELECT name FROM items FOR UPDATE','WITH t AS (SELECT * FROM items) SELECT * FROM t','SELECT name,name FROM items','SELECT name AS n,amount AS n FROM items'])('keeps ambiguous or derived query results read-only: %s',sql=>{expect(editableQuery(sql,'qa')).toBeUndefined()})
 it('preserves integer LIMIT precision, bounds paging and rejects missing source mappings',()=>{

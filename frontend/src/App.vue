@@ -80,6 +80,26 @@ const leftWidth = ref(240)
 const rightWidth = ref(218)
 const showSidebar = ref(true)
 const showInformation = ref(true)
+const workspaceBody=ref<HTMLElement>(),navigationPane=ref<HTMLElement>()
+const workspaceWidth=ref(window.innerWidth),navigationWidth=ref(0)
+const workPaneMinimum=360
+const informationMinimum=180
+const informationMaximum=computed(()=>Math.max(informationMinimum,
+ workspaceWidth.value-navigationWidth.value-(navigationWidth.value?10:5)-workPaneMinimum))
+const visibleInformationWidth=computed(()=>Math.min(rightWidth.value,informationMaximum.value))
+watch([workspaceBody,navigationPane],([body,navigation],_,cleanup)=>{
+ if(!body)return
+ const measure=()=>{
+  workspaceWidth.value=body.clientWidth||window.innerWidth
+  navigationWidth.value=navigation?.clientWidth??0
+ }
+ const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(measure)
+ observer?.observe(body)
+ if(navigation)observer?.observe(navigation)
+ window.addEventListener('resize',measure)
+ measure()
+ cleanup(()=>{observer?.disconnect();window.removeEventListener('resize',measure)})
+},{flush:'post'})
 const viewMode = ref<'details'|'icons'>('details')
 const busy = ref('')
 const loading = ref(true)
@@ -662,8 +682,35 @@ function treeKeys(e:KeyboardEvent){if(!['ArrowDown','ArrowUp','Home','End'].incl
 function visibleDatabases(p:Profile){const dbs=sessions[p.id]?.databases??[];const term=search.value.toLowerCase();return !term||`${p.name} ${p.host}`.toLowerCase().includes(term)?dbs:dbs.filter(db=>db.toLowerCase().includes(term))}
 function connectionHasDatabases(id:string){return (sessions[id]?.databases.length??0)>0}
 function trap(e:KeyboardEvent){const nodes=Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));const first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}
-function startResize(e:PointerEvent,side:'left'|'right'){e.preventDefault();releaseDrag?.();const start=e.clientX,width=side==='left'?leftWidth.value:rightWidth.value;const move=(event:PointerEvent)=>{const next=width+(event.clientX-start)*(side==='left'?1:-1);if(side==='left')leftWidth.value=Math.min(400,Math.max(170,next));else rightWidth.value=Math.min(360,Math.max(180,next))};const stop=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',stop);document.body.style.cursor='';releaseDrag=undefined};document.addEventListener('pointermove',move);document.addEventListener('pointerup',stop,{once:true});document.body.style.cursor='col-resize';releaseDrag=stop}
-function resizeKeys(e:KeyboardEvent,side:'left'|'right'){if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const delta=e.key==='ArrowLeft'?-10:10;if(side==='left')leftWidth.value=Math.min(400,Math.max(170,leftWidth.value+delta));else rightWidth.value=Math.min(360,Math.max(180,rightWidth.value-delta))}
+function resizePane(side:'left'|'right',width:number){
+ if(side==='left')leftWidth.value=Math.min(400,Math.max(170,width))
+ else rightWidth.value=Math.min(informationMaximum.value,Math.max(informationMinimum,width))
+}
+function startResize(event:PointerEvent,side:'left'|'right'){
+ if(event.button!==0)return
+ event.preventDefault()
+ releaseDrag?.()
+ const start=event.clientX,initial=side==='left'?leftWidth.value:visibleInformationWidth.value
+ const move=(next:PointerEvent)=>resizePane(side,initial+(next.clientX-start)*(side==='left'?1:-1))
+ const stop=()=>{
+  document.removeEventListener('pointermove',move)
+  document.removeEventListener('pointerup',stop)
+  document.removeEventListener('pointercancel',stop)
+  document.body.style.cursor=''
+  releaseDrag=undefined
+ }
+ document.addEventListener('pointermove',move)
+ document.addEventListener('pointerup',stop,{once:true})
+ document.addEventListener('pointercancel',stop,{once:true})
+ document.body.style.cursor='col-resize'
+ releaseDrag=stop
+}
+function resizeKeys(event:KeyboardEvent,side:'left'|'right'){
+ if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return
+ event.preventDefault()
+ const delta=event.key==='ArrowLeft'?-10:10
+ resizePane(side,side==='left'?leftWidth.value+delta:visibleInformationWidth.value-delta)
+}
 async function copyText(value:string){try{await navigator.clipboard.writeText(value);}catch{showNavigationError('无法访问剪贴板')}}
 function shortcuts(e:KeyboardEvent){
   if(databaseTool.value)return
@@ -682,7 +729,7 @@ onMounted(async()=>{
  document.addEventListener('keydown',shortcuts)
  window.addEventListener('bajiu:main-close',requestQuit)
  if(nativeWindows)void Promise.resolve().then(()=>api.MainWindowReady()).catch(e=>showNavigationError(errorText(e)))
- try{const preferences=JSON.parse(localStorage.getItem('bajiu.workspace-layout')??'null');if(preferences){if(Number.isFinite(preferences.left))leftWidth.value=Math.min(400,Math.max(170,preferences.left));if(Number.isFinite(preferences.right))rightWidth.value=Math.min(360,Math.max(180,preferences.right));if(typeof preferences.sidebar==='boolean')showSidebar.value=preferences.sidebar;if(typeof preferences.info==='boolean')showInformation.value=preferences.info;if(['details','icons'].includes(preferences.view))viewMode.value=preferences.view}}catch{/* invalid preferences use defaults */}
+ try{const preferences=JSON.parse(localStorage.getItem('bajiu.workspace-layout')??'null');if(preferences){if(Number.isFinite(preferences.left))leftWidth.value=Math.min(400,Math.max(170,preferences.left));if(Number.isFinite(preferences.right))rightWidth.value=Math.max(informationMinimum,preferences.right);if(typeof preferences.sidebar==='boolean')showSidebar.value=preferences.sidebar;if(typeof preferences.info==='boolean')showInformation.value=preferences.info;if(['details','icons'].includes(preferences.view))viewMode.value=preferences.view}}catch{/* invalid preferences use defaults */}
  try{if(desktop.value){connectionGroups.value=await api.ListGroups();for(const g of connectionGroups.value)expandedGroups.add(g.id);profiles.value=await api.ListConnections();configPath.value=await api.ConfigPath();for(const session of await api.ListSessions())sessions[session.id]=session}}catch(e){fatalError.value=errorText(e)}finally{loading.value=false}
  poll=setInterval(async()=>{if(!desktop.value||busy.value)return;try{const list=await api.ListSessions();const ids=new Set(list.map(s=>s.id));for(const id of Object.keys(sessions))if(!ids.has(id)){delete sessions[id];clearDatabaseState(id);expandedConnections.delete(id);if(id===selectedID.value){selectedDatabase.value='';invalidateObjects()}}}catch{/* explicit refresh reports connection errors */}},15000)
 })
@@ -743,8 +790,8 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
       <div v-if="!desktop" class="workspace-banner">界面预览模式。请在桌面版中保存和连接数据库。</div>
       <div v-if="dumpStatus" class="workspace-banner dump-feedback" role="status"><LoaderCircle v-if="dumpTask" :size="13" class="spin"/><span>{{dumpStatus}}</span><button v-if="!dumpTask" class="tiny-button" aria-label="关闭转储提示" @click="dumpStatus=''"><X :size="12"/></button></div>
       <div v-if="fatalError" class="workspace-banner error" role="alert"><AlertCircle :size="14"/>{{fatalError}}；当前已停止保存操作。</div>
-      <div class="workspace-body">
-        <aside v-if="showSidebar" class="navigation-pane" :style="{width:leftWidth+'px'}" aria-label="连接导航">
+      <div ref="workspaceBody" class="workspace-body">
+        <aside v-if="showSidebar" ref="navigationPane" class="navigation-pane" :style="{width:leftWidth+'px'}" aria-label="连接导航">
 <div v-if="navigationError" class="navigation-error" role="alert"><AlertCircle :size="13"/><span>{{navigationError}}</span><button class="tiny-button" aria-label="关闭错误提示" @click="navigationError=''" ><X :size="12"/></button></div>
           <div class="navigation-scroll" @dragover.self="overConnectionTarget($event,'')" @dragleave.self="leaveConnectionTarget($event,'')" @drop.self.stop="dropConnection($event,'')" role="tree" aria-label="数据库连接树">
             <button class="tree-row tree-root" :class="{'drop-target':dropTarget===''}" @dragover.stop="overConnectionTarget($event,'')" @dragleave.stop="leaveConnectionTarget($event,'')" @drop.stop="dropConnection($event,'')" role="treeitem" :aria-expanded="rootExpanded" data-tree-row @contextmenu.prevent.stop="contextForRoot($event)" @click="selectRoot" @dblclick="rootExpanded=!rootExpanded" @keydown="treeKeys" @keydown.right.prevent="rootExpanded=true" @keydown.left.prevent="rootExpanded=false"><span class="tree-expander" @click.stop="rootExpanded=!rootExpanded"><ChevronDown v-if="rootExpanded" :size="12"/><ChevronRight v-else :size="12"/></span><FolderOpen :size="16" class="folder-icon"/><span>我的连接</span></button>
@@ -825,8 +872,8 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
           <TableDesigner v-for="tab in designDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :table="tab.table" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @dirty="tab.dirty=$event" @saved="name=>designSaved(tab,name)" @details="detailDialog=$event" @index-fields="indexFieldsPicker=$event" @request-name="tableNamePrompt=$event" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)"/>
           <TableDataEditor v-for="tab in tableDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :table="tab.table" :refreshKey="tableRefreshes[treeKey(tab.profile.id,tab.database,tab.table)]" :section="tab.section" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @dirty="tab.dirty=$event" @busy="tab.busy=$event" @section="tab.section=$event" @design="openDesignTab(tab.profile,tab.database,tab.table)" @quick-edit="cellValuePicker=$event" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)"/>
         </main>
-        <div v-if="informationVisible" class="pane-splitter" role="separator" aria-label="调整信息窗格宽度" aria-orientation="vertical" tabindex="0" :aria-valuenow="rightWidth" aria-valuemin="180" aria-valuemax="360" @pointerdown="startResize($event,'right')" @keydown="resizeKeys($event,'right')"></div>
-        <aside v-if="informationVisible" class="information-pane" :style="{width:rightWidth+'px'}" aria-label="对象信息">
+        <div v-if="informationVisible" class="pane-splitter" role="separator" aria-label="调整信息窗格宽度" aria-orientation="vertical" tabindex="0" :aria-valuenow="visibleInformationWidth" :aria-valuemin="informationMinimum" :aria-valuemax="informationMaximum" @pointerdown="startResize($event,'right')" @keydown="resizeKeys($event,'right')"></div>
+        <aside v-if="informationVisible" class="information-pane" :style="{width:visibleInformationWidth+'px'}" aria-label="对象信息">
           <div class="information-tabs">
             <button :class="{active:informationTab==='info'}" @click="informationTab='info'">信息</button>
             <button v-if="ddlTarget" :class="{active:informationTab==='ddl'}" @click="showDDL">DDL</button>

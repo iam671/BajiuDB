@@ -81,6 +81,29 @@ it('sorts native column values descending first, then ascending, and clears back
  root.querySelector<HTMLButtonElement>('[aria-label="清除排序"]')!.click();await settle();const sql=admin.mock.calls.at(-1)![3].sql
  expect(sql).toContain('WHERE');expect(sql).toContain(sqlText('value'));expect(sql).toContain('ORDER BY `items`.`id` ASC LIMIT');expect(root.querySelector('[aria-label="清除排序"]')).toBeNull();expect(heading.closest('th')?.hasAttribute('aria-sort')).toBe(false)
 })
+it('applies multiple filter rows, preserves applied filters across paging, and supports removing and clearing conditions',async()=>{
+ await mount();button('筛选 & 排序').click();await settle()
+ async function enter(label:string,value:string){
+  const input=root.querySelector<HTMLInputElement>('input[aria-label="'+label+'"]')!
+  input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await settle()
+ }
+ const sql=():string=>admin.mock.calls.at(-1)![3].sql
+ const nameFilter='(`value`='+sqlText('value-2')+')'
+ const idFilter='(`id`>'+sqlText('18446744073709551600')+')'
+ await enter('筛选字段','value');await enter('查询条件','等于');await enter('查询内容','value-2')
+ button('添加条件').click();await settle()
+ await enter('筛选字段 2','id');await enter('查询条件 2','大于');await enter('查询内容 2','18446744073709551600')
+ button('查询').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+' AND '+idFilter+')')
+ await enter('条件匹配方式','任一满足（OR）');button('查询').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+' OR '+idFilter+')')
+ await enter('查询内容','rejected');admin.mockRejectedValueOnce(new Error('filter rejected'));button('查询').click();await settle()
+ expect(root.querySelector('[role="alert"]')?.textContent).toContain('filter rejected')
+ await enter('页码','2')
+ button('跳转').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+' OR '+idFilter+')');expect(sql()).toContain('OFFSET 1000;')
+ root.querySelector<HTMLButtonElement>('[aria-label="删除条件 2"]')!.click();await enter('查询内容','value-2')
+ button('查询').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+')');expect(sql()).not.toContain(idFilter);expect(sql()).toContain('OFFSET 0;')
+ button('清空').click();await settle();expect(sql()).not.toContain(' WHERE ');expect(root.querySelectorAll('.table-filter-row')).toHaveLength(1)
+ expect(root.querySelector<HTMLInputElement>('[aria-label="条件匹配方式"]')?.value).toBe('全部满足（AND）')
+})
 it('rejects a stale confirmation after a session change or page refresh',async()=>{
  await mount();await click(1,{ctrlKey:true});button('删除').click();await settle();const old=confirm.mock.calls.at(-1)![0];state.sessionKey='replacement-session';await settle();await old.action();await settle();expect(deletes()).toHaveLength(0)
 })

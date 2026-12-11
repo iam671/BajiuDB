@@ -2,7 +2,7 @@
 import {computed,nextTick,onMounted,onUnmounted,ref,shallowRef,watch} from 'vue'
 import {Plus,Save,Trash2,RefreshCw,Search,ChevronLeft,ChevronRight,ChevronsLeft,LayoutGrid,List,Undo2,LoaderCircle,Square,Columns3,SlidersHorizontal,PanelRight,GitBranch,Check,RotateCcw,X,Pencil} from '@lucide/vue'
 import {api,errorText,type AdminRequest,type AdminResult,type Profile,type QueryResult} from './api'
-import {deleteRowsSQL,makeDraft,metadataSQL,pageSQL,readColumns,readIndexes,saveRowSQL,uniqueKey,type CellDraft,type TableColumn,type TableFilter,type TableIndex,type TableSection} from './tableEditing'
+import {deleteRowsSQL,makeDraft,metadataSQL,pageSQL,readColumns,readIndexes,saveRowSQL,uniqueKey,type CellDraft,type TableColumn,type TableFilter,type TableFilterGroup,type TableIndex,type TableSection} from './tableEditing'
 import {clampColumnWidth,defaultColumnWidth,readColumnLayout} from './tablePresentation'
 import {cellClipboardText,copyTableRecord,type TableCopyFormat} from './tableClipboard'
 import {useMenuDismissal} from './menuDismissal'
@@ -22,7 +22,16 @@ const selectedColumn=ref<number|null>(null),editingColumn=ref<number|null>(null)
 const selectedRows=ref(new Set<number>()),selectionAnchor=ref(-1)
 let cellBeforeEdit:CellDraft|undefined
 type CellRow=number|'new'
-const filter=ref<TableFilter>({column:'',operator:'contains',value:''}),appliedFilter=ref<TableFilter>({...filter.value})
+let nextFilterID=0
+function emptyFilterRow():TableFilter&{id:number}{return {id:++nextFilterID,column:'',operator:'contains',value:''}}
+const filterRows=ref([emptyFilterRow()])
+const filterMatch=ref<TableFilterGroup['match']>('all')
+const appliedFilter=ref<TableFilterGroup>({match:'all',conditions:[]})
+const filterOperators=[
+ {value:'contains',label:'包含'},{value:'equal',label:'等于'},{value:'notEqual',label:'不等于'},
+ {value:'greater',label:'大于'},{value:'less',label:'小于'},{value:'null',label:'为 NULL'},{value:'notNull',label:'非 NULL'},
+] satisfies {value:TableFilter['operator'];label:string}[]
+const filterMatches=[{value:'all',label:'全部满足（AND）'},{value:'any',label:'任一满足（OR）'}]
 const keys=computed(()=>uniqueKey(columns.value,indexes.value)),rows=computed(()=>data.value?.rows??[]),hasNext=computed(()=>!!data.value?.truncated),dirty=computed(()=>isNew.value||JSON.stringify(draft.value)!==baseline.value)
 const keyIndexes=computed(()=>keys.value.map(name=>columns.value.findIndex(column=>column.name===name)))
 const hasRecord=computed(()=>draft.value.length===columns.value.length&&columns.value.length>0&&(isNew.value||!!original.value))
@@ -39,6 +48,9 @@ const layoutKey='bajiu.table-layout.v1.'+JSON.stringify([props.profile.id,props.
 const projectedColumns=computed(()=>!columns.value.length?[]:props.query?queryProjection(props.query,columns.value).map(item=>({...item,column:columns.value[item.index]!})):columns.value.map((column,index)=>({column,index,label:column.name})))
 const visibleColumns=computed(()=>projectedColumns.value.filter(item=>!hiddenColumns.value.has(item.column.name)))
 function columnLabel(column:TableColumn){return projectedColumns.value.find(item=>item.column===column)?.label??column.name}
+const columnOptions=computed(()=>columns.value.map(c=>({value:c.name,label:columnLabel(c)})))
+const filterColumnOptions=computed(()=>[{value:'',label:'全部字段'},...columnOptions.value])
+const sortColumnOptions=computed(()=>[{value:'',label:'默认排序'},...columnOptions.value])
 const gridWidth=computed(()=>44+visibleColumns.value.reduce((sum,item)=>sum+columnWidth(item.column),0))
 const selectedField=computed(()=>selectedColumn.value===null?undefined:columns.value[selectedColumn.value])
 let releaseColumnResize:(()=>void)|undefined
@@ -220,13 +232,41 @@ async function initialize(){
  if(props.query){queryProjection(props.query,nextColumns);if(!uniqueKey(nextColumns,nextIndexes).length)throw new Error('源表没有可用的非空唯一键，查询结果仅供查看')}
  columns.value=nextColumns;restoreColumnLayout();indexes.value=nextIndexes;foreignKeys.value=response.results[2];triggers.value=response.results[3];initialized=true
  if(sort.value&&!columns.value.some(c=>c.name===sort.value))sort.value='';filterSort.value=sort.value;filterDescending.value=descending.value
- if(appliedFilter.value.column&&!columns.value.some(c=>c.name===appliedFilter.value.column)){filter.value={column:'',operator:'contains',value:''};appliedFilter.value={...filter.value}}
+ const available=(condition:TableFilter)=>!condition.column||nextColumns.some(column=>column.name===condition.column)
+ appliedFilter.value={match:appliedFilter.value.match,conditions:appliedFilter.value.conditions.filter(available)}
+ filterRows.value=filterRows.value.filter(available)
+ if(!filterRows.value.length)filterRows.value=[emptyFilterRow()]
  await loadPage(page.value);sessionChanged.value=false
 }
 function refresh(){guard(()=>perform(initialize),uncertain.value||sessionChanged.value||attemptedCurrentEdit())}
 function navigate(number:number){guard(()=>perform(()=>loadPage(number)))}
-function search(){guard(()=>perform(async()=>{const previous=appliedFilter.value,previousSort=sort.value,previousDescending=descending.value;appliedFilter.value={...filter.value};sort.value=filterSort.value;descending.value=filterDescending.value;try{await loadPage(1)}catch(e){appliedFilter.value=previous;sort.value=previousSort;descending.value=previousDescending;throw e}}))}
-function resetSearch(){guard(()=>perform(async()=>{const previous=appliedFilter.value,previousSort=sort.value,previousDescending=descending.value;filter.value={column:'',operator:'contains',value:''};appliedFilter.value={...filter.value};filterSort.value='';filterDescending.value=false;sort.value='';descending.value=false;try{await loadPage(1)}catch(e){appliedFilter.value=previous;sort.value=previousSort;descending.value=previousDescending;throw e}}))}
+function applySearch(filters:TableFilterGroup,sortColumn:string,sortDescending:boolean,onSuccess?:()=>void){
+ guard(()=>perform(async()=>{
+  const previous={filter:appliedFilter.value,sort:sort.value,descending:descending.value}
+  appliedFilter.value=filters
+  sort.value=sortColumn
+  descending.value=sortDescending
+  try{await loadPage(1)}catch(error){
+   appliedFilter.value=previous.filter
+   sort.value=previous.sort
+   descending.value=previous.descending
+   throw error
+  }
+  onSuccess?.()
+ }))
+}
+function search(){
+ const conditions=filterRows.value.map(({column,operator,value})=>({column,operator,value}))
+ applySearch({match:filterMatch.value,conditions},filterSort.value,filterDescending.value)
+}
+function resetSearch(){
+ applySearch({match:'all',conditions:[]},'',false,()=>{
+  filterRows.value=[emptyFilterRow()]
+  filterMatch.value='all'
+  filterSort.value=''
+  filterDescending.value=false
+ })
+}
 function changeSort(name:string){
  guard(async()=>{await perform(async()=>{
   const previous=sort.value,wasDescending=descending.value
@@ -335,7 +375,31 @@ onUnmounted(()=>{disposed=true;window.clearTimeout(saveOnClickTimer);document.re
  <p v-if="layoutWarning" class="table-data-notice">{{layoutWarning}}</p>
  <p v-if="!connected" class="table-data-notice">连接已关闭。重新打开“{{profile.name}}”后可继续操作，当前内容保留。</p>
  <p v-if="sessionChanged&&connected" class="table-data-notice">连接会话已变化，请先点击“刷新”核对数据后再编辑。</p>
- <div v-if="section==='data'&&showFilters" class="table-data-filter" @keydown.enter.prevent="search"><SearchableSelect :id="'data-filter-column-'+instanceID" label="筛选字段" v-model="filter.column" :options="[{value:'',label:'全部字段'},...columns.map(c=>({value:c.name,label:columnLabel(c)}))]" :disabled="running" :allowCustom="false" @change="filter.operator='contains'"/><SearchableSelect :id="'data-filter-operator-'+instanceID" label="查询条件" v-model="filter.operator" :options="[{value:'contains',label:'包含'},{value:'equal',label:'等于'},{value:'notEqual',label:'不等于'},{value:'greater',label:'大于'},{value:'less',label:'小于'},{value:'null',label:'为 NULL'},{value:'notNull',label:'非 NULL'}]" :disabled="running||!filter.column" :allowCustom="false"/><input v-model="filter.value" aria-label="查询内容" placeholder="输入查询条件" :disabled="running||['null','notNull'].includes(filter.operator)"/><SearchableSelect :id="'data-sort-column-'+instanceID" label="排序字段" v-model="filterSort" :options="[{value:'',label:'默认排序'},...columns.map(c=>({value:c.name,label:columnLabel(c)}))]" :disabled="running" :allowCustom="false"/><SearchableSelect :id="'data-sort-direction-'+instanceID" label="排序方向" :modelValue="filterDescending?'desc':'asc'" :options="[{value:'asc',label:'升序'},{value:'desc',label:'降序'}]" :disabled="running" :allowCustom="false" @update:modelValue="filterDescending=$event==='desc'"/><button class="native-button" @click="search" :disabled="running||!connected||!columns.length"><Search :size="13"/>查询</button><button class="native-button" @click="resetSearch" :disabled="running||!connected">清空</button></div>
+ <div v-if="section==='data'&&showFilters" class="table-data-filter">
+  <div class="table-filter-actions">
+   <SearchableSelect :id="'data-filter-match-'+instanceID" label="条件匹配方式" :modelValue="filterMatch" :options="filterMatches"
+    :disabled="running" :allowCustom="false" @update:modelValue="filterMatch=$event==='any'?'any':'all'"/>
+   <button class="native-button" @click="filterRows.push(emptyFilterRow())" :disabled="running||!columns.length"><Plus :size="13"/>添加条件</button>
+  </div>
+  <div class="table-filter-conditions" role="group" aria-label="筛选条件">
+   <div v-for="(filter,index) in filterRows" :key="filter.id" class="table-filter-row">
+    <SearchableSelect :id="'data-filter-column-'+instanceID+'-'+filter.id" :label="index===0?'筛选字段':'筛选字段 '+(index+1)" v-model="filter.column"
+     :options="filterColumnOptions" :disabled="running" :allowCustom="false" @change="filter.operator='contains'"/>
+    <SearchableSelect :id="'data-filter-operator-'+instanceID+'-'+filter.id" :label="index===0?'查询条件':'查询条件 '+(index+1)" :modelValue="filter.operator"
+     :options="filterOperators" :disabled="running||!filter.column" :allowCustom="false" @update:modelValue="filter.operator=$event as TableFilter['operator']"/>
+    <input v-model="filter.value" :aria-label="index===0?'查询内容':'查询内容 '+(index+1)" placeholder="输入查询条件"
+     :disabled="running||filter.operator==='null'||filter.operator==='notNull'" @keydown.enter.prevent="search"/>
+    <button class="tiny-button" :aria-label="'删除条件 '+(index+1)" title="删除条件" :disabled="running||filterRows.length===1" @click="filterRows.splice(index,1)"><X :size="13"/></button>
+   </div>
+  </div>
+  <div class="table-filter-actions">
+   <SearchableSelect :id="'data-sort-column-'+instanceID" label="排序字段" v-model="filterSort" :options="sortColumnOptions" :disabled="running" :allowCustom="false"/>
+   <SearchableSelect :id="'data-sort-direction-'+instanceID" label="排序方向" :modelValue="filterDescending?'desc':'asc'"
+    :options="[{value:'asc',label:'升序'},{value:'desc',label:'降序'}]" :disabled="running" :allowCustom="false" @update:modelValue="filterDescending=$event==='desc'"/>
+   <button class="native-button" @click="search" :disabled="running||!connected||!columns.length"><Search :size="13"/>查询</button>
+   <button class="native-button" @click="resetSearch" :disabled="running||!connected">清空</button>
+  </div>
+ </div>
  <div class="table-data-feedback"><span v-if="running" role="status"><LoaderCircle :size="13" class="spin"/>正在处理…</span><p v-if="error" class="db-tools-error table-dismissible-feedback" role="alert"><span>{{error}}</span><button class="tiny-button" aria-label="关闭错误提示" title="关闭提示" @click="error=''"><X :size="14"/></button></p><p v-if="message" class="db-tools-message table-dismissible-feedback" role="status"><span>{{message}}</span><button class="tiny-button" aria-label="关闭操作提示" title="关闭提示" @click="message=''"><X :size="14"/></button></p><p v-if="section==='data'&&columns.length&&!keys.length" class="table-data-notice">此表没有可用的非空唯一键，已有记录仅供查看，可新增记录。</p><p v-if="dirty" class="table-data-dirty">{{isNew?'新增记录尚未保存':'当前记录有未保存的修改'}}</p></div>
  <div class="table-data-body"><div class="table-data-content">
   <template v-if="section==='data'">
