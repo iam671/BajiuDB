@@ -14,7 +14,7 @@
 | [SSH / PHP 隧道](../tunnel/README.zh-CN.md) | SSH 主机校验及配套 PHP 协议部署 |
 | [开发与贡献](development.zh-CN.md) | 工具链、构建、检查、打包与贡献流程 |
 
-应用界面目前为简体中文，用户指南提供中英文两套版本。当前开发版本为 **0.1.0**，最近发布版本为 **v0.0.1**；已构建 Windows x64 与实验性 Linux/macOS 包，Linux/macOS 原生桌面运行仍待验证。
+应用界面目前为简体中文，用户指南提供中英文两套版本。当前版本为 **v0.1.0**。提供 Windows x64 与实验性 Linux/macOS 包，Linux/macOS 原生桌面运行仍待验证。
 
 开发记录：[验证历史](../VALIDATION.md)、[界面检查记录](../design-qa.md)、[实现注意事项](pitfalls.md)。这些既有工作记录使用中文维护，与中英文用户指南分开。
 

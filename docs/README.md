@@ -14,7 +14,7 @@ All guides are Markdown files tracked with the source code. Start with installat
 | [SSH and PHP tunnels](../tunnel/README.md) | Verified SSH host keys and deployment of the bundled PHP protocol |
 | [Development and contribution](development.md) | Toolchains, build, checks, packaging and contribution workflow |
 
-The application UI is currently Simplified Chinese; English documentation includes UI labels where helpful. The current development version is **0.1.0**; the latest published version is **v0.0.1**. Windows x64 and experimental Linux/macOS packages are built; native Linux/macOS desktop execution remains unverified.
+The application UI is currently Simplified Chinese; English documentation includes UI labels where helpful. The current version is **v0.1.0**. Windows x64 and experimental Linux/macOS packages are built; native Linux/macOS desktop execution remains unverified.
 
 Developer records: [validation history](../VALIDATION.md), [UI check notes](../design-qa.md) and [implementation pitfalls](pitfalls.md). These existing working records are maintained in Chinese; they are separate from the bilingual user guides.
 

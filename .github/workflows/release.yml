@@ -95,7 +95,8 @@ jobs:
           轻量级桌面数据库管理工具，基于 Go + Wails + Vue。
 
           - 支持 MySQL、MariaDB、PostgreSQL、SQL Server、Oracle、SQLite、Redis、MongoDB 连接与对应图标。
-          - MySQL/MariaDB 提供数据编辑、表设计、SQL 查询、事务及导入导出工具；其它引擎以浏览和原生查询为主。
+          - MySQL/MariaDB 支持在连接树新建数据库、表数据多选、AND/OR 多条件筛选和按表转储 SQL。
+          - Redis 提供命名空间树、键名搜索、大小和 TTL 查看，以及保留 TTL 的键名和值编辑。
           - 包含中英文 Markdown 文档及截图。每个平台包附 SHA-256 校验文件。
 
           | 系统 / Platform | 架构 / Architecture |
@@ -106,7 +107,7 @@ jobs:
 
           **运行条件：** Windows 需要 WebView2；Linux 需要 GTK4、WebKitGTK 6.0。Linux/macOS 是 Wails 实验性 purego 交叉编译包，尚未实机运行验证；Mac .app 未做 Apple Developer ID 签名或公证。
 
-          **English:** A lightweight desktop database manager built with Go, Wails and Vue. Eight engines share connection management; full table editing/design and transfer tools currently target MySQL/MariaDB. Linux/macOS packages are experimental purego cross-builds, not native runtime-verified releases. Linux requires GTK4/WebKitGTK 6.0; Mac bundles have no Developer ID signature or notarization. Verify the archive against its matching `.sha256` file.
+          **English:** This release adds a Redis key browser with a namespace tree, key search, and TTL-preserving edits. MySQL and MariaDB gain multi-condition filters, row multi-selection, and per-table SQL dumps. Linux and macOS packages use Wails' experimental purego backend and still need native runtime testing. Linux requires GTK4 and WebKitGTK 6.0. The macOS bundles are unsigned and unnotarized. Verify each archive against its matching `.sha256` file.
           '@
           $body.Replace('__RELEASE_TAG__', $env:RELEASE_TAG) | Set-Content -LiteralPath $notes -Encoding utf8NoBOM
           & gh release view $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --json tagName *> $null

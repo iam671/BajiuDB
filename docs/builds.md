@@ -2,15 +2,15 @@
 
 **English** · [简体中文](builds.zh-CN.md) · [Documentation](README.md)
 
-The latest published version, **v0.0.1**, has the build targets below. Current development is **v0.1.0**; its packages have not yet been published, and future package names will use `BajiuDB-0.1.0-<platform>-<cpu>`. A successful cross-compilation is not a native desktop runtime test.
+**v0.1.0** provides the packages below. Native desktop testing on Linux and macOS is still pending.
 
 | Platform | CPU | Archive | Status |
 | --- | --- | --- | --- |
-| Windows | x64 | `BajiuDB-0.0.1-windows-x64.zip` | Existing native Windows production build |
-| Linux | x64 | `BajiuDB-0.0.1-linux-x64.tar.gz` | Cross-compiled experimental purego backend; not launched on Linux |
-| Linux | ARM64 | `BajiuDB-0.0.1-linux-arm64.tar.gz` | Cross-compiled experimental purego backend; not launched on Linux |
-| macOS | Intel x64 | `BajiuDB-0.0.1-macos-x64.zip` | `.app` bundle, cross-compiled purego; no Developer ID signing/notarization or Mac runtime test |
-| macOS | Apple Silicon | `BajiuDB-0.0.1-macos-arm64.zip` | `.app` bundle, cross-compiled purego; no Developer ID signing/notarization or Mac runtime test |
+| Windows | x64 | `BajiuDB-0.1.0-windows-x64.zip` | Existing native Windows production build |
+| Linux | x64 | `BajiuDB-0.1.0-linux-x64.tar.gz` | Cross-compiled experimental purego backend; not launched on Linux |
+| Linux | ARM64 | `BajiuDB-0.1.0-linux-arm64.tar.gz` | Cross-compiled experimental purego backend; not launched on Linux |
+| macOS | Intel x64 | `BajiuDB-0.1.0-macos-x64.zip` | `.app` bundle, cross-compiled purego; no Developer ID signing/notarization or Mac runtime test |
+| macOS | Apple Silicon | `BajiuDB-0.1.0-macos-arm64.zip` | `.app` bundle, cross-compiled purego; no Developer ID signing/notarization or Mac runtime test |
 
 Each archive has a matching `.sha256` file. It includes both README languages, Markdown guides, screenshots, tunnel scripts, the project license and third-party distribution materials. `SHA256SUMS.txt` hashes the executable; Unix packages also include `BUILD-INFO.json` and a bilingual `README-platform.md`. macOS ZIPs and Linux tar archives preserve executable permissions.
 

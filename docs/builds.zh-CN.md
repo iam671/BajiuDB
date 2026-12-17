@@ -2,15 +2,15 @@
 
 [English](builds.md) · **简体中文** · [文档目录](README.zh-CN.md)
 
-最近发布的 **v0.0.1** 提供以下构建目标。当前开发版本为 **v0.1.0**，尚未发布对应包；后续产物名称使用 `BajiuDB-0.1.0-<平台>-<架构>`。交叉编译成功不等于已完成目标系统的桌面运行验证。
+**v0.1.0** 提供以下发布包。Linux 和 macOS 的原生桌面运行仍待验证。
 
 | 平台 | CPU | 压缩包 | 状态 |
 | --- | --- | --- | --- |
-| Windows | x64 | `BajiuDB-0.0.1-windows-x64.zip` | 沿用 Windows 原生生产构建 |
-| Linux | x64 | `BajiuDB-0.0.1-linux-x64.tar.gz` | 实验性 purego 后端交叉编译，未在 Linux 启动 |
-| Linux | ARM64 | `BajiuDB-0.0.1-linux-arm64.tar.gz` | 实验性 purego 后端交叉编译，未在 Linux 启动 |
-| macOS | Intel x64 | `BajiuDB-0.0.1-macos-x64.zip` | `.app` 包，purego 交叉编译；无 Developer ID 签名/公证，未在 Mac 运行 |
-| macOS | Apple Silicon | `BajiuDB-0.0.1-macos-arm64.zip` | `.app` 包，purego 交叉编译；无 Developer ID 签名/公证，未在 Mac 运行 |
+| Windows | x64 | `BajiuDB-0.1.0-windows-x64.zip` | 沿用 Windows 原生生产构建 |
+| Linux | x64 | `BajiuDB-0.1.0-linux-x64.tar.gz` | 实验性 purego 后端交叉编译，未在 Linux 启动 |
+| Linux | ARM64 | `BajiuDB-0.1.0-linux-arm64.tar.gz` | 实验性 purego 后端交叉编译，未在 Linux 启动 |
+| macOS | Intel x64 | `BajiuDB-0.1.0-macos-x64.zip` | `.app` 包，purego 交叉编译；无 Developer ID 签名/公证，未在 Mac 运行 |
+| macOS | Apple Silicon | `BajiuDB-0.1.0-macos-arm64.zip` | `.app` 包，purego 交叉编译；无 Developer ID 签名/公证，未在 Mac 运行 |
 
 每个压缩包均附 `.sha256` 文件，包含中英文 README、Markdown 指南、截图、中转脚本、项目及第三方许可材料。`SHA256SUMS.txt` 校验可执行文件；Unix 包还附 `BUILD-INFO.json` 和中英文 `README-platform.md`。macOS ZIP 与 Linux tar 都保留可执行权限。
 
