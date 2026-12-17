@@ -43,7 +43,7 @@ const gridRowCount=computed(()=>rows.value.length+(isNew.value&&hasRecord.value?
 const {viewport:gridViewport,header:gridHeader,windowRows:gridWindow,scrollToRow}=useVirtualTableRows(gridRowCount,()=>props.active&&section.value==='data'&&view.value==='grid')
 const canWrite=computed(()=>props.connected&&!running.value&&!uncertain.value&&!sessionChanged.value&&hasRecord.value&&(isNew.value||keys.value.length>0))
 const transactionID=ref(''),transactionPending=ref(false),transactionUncertain=ref(false)
-const showFilters=ref(false),showColumns=ref(false),showCellEditor=ref(false),filterSort=ref(''),filterDescending=ref(false)
+const showFilters=ref(false),showColumns=ref(false),showCellEditor=ref(false)
 const columnWidths=ref<Record<string,number>>(Object.create(null)),hiddenColumns=ref(new Set<string>()),layoutWarning=ref(''),cellMenu=ref<{row:CellRow;column:number;x:number;y:number}|null>(null),cellMenuRef=ref<HTMLElement>()
 const copyAsOpen=ref(false)
 const copySubStyle=computed(()=>{const menu=cellMenu.value;if(!menu)return {};return {left:Math.max(4,menu.x+200+260>window.innerWidth?menu.x-258:menu.x+198)+'px',top:Math.max(4,Math.min(menu.y+34,window.innerHeight-168))+'px'}})
@@ -54,7 +54,6 @@ const visibleColumns=computed(()=>projectedColumns.value.filter(item=>!hiddenCol
 function columnLabel(column:TableColumn){return projectedColumns.value.find(item=>item.column===column)?.label??column.name}
 const columnOptions=computed(()=>columns.value.map(c=>({value:c.name,label:columnLabel(c)})))
 const filterColumnOptions=computed(()=>[{value:'',label:'全部字段'},...columnOptions.value])
-const sortColumnOptions=computed(()=>[{value:'',label:'默认排序'},...columnOptions.value])
 const gridWidth=computed(()=>44+visibleColumns.value.reduce((sum,item)=>sum+columnWidth(item.column),0))
 const selectedField=computed(()=>selectedColumn.value===null?undefined:columns.value[selectedColumn.value])
 let releaseColumnResize:(()=>void)|undefined
@@ -235,7 +234,7 @@ async function initialize(){
  const nextColumns=readColumns(response.results[0]),nextIndexes=readIndexes(response.results[1])
  if(props.query){queryProjection(props.query,nextColumns);if(!uniqueKey(nextColumns,nextIndexes).length)throw new Error('源表没有可用的非空唯一键，查询结果仅供查看')}
  columns.value=nextColumns;restoreColumnLayout();indexes.value=nextIndexes;foreignKeys.value=response.results[2];triggers.value=response.results[3];initialized=true
- if(sort.value&&!columns.value.some(c=>c.name===sort.value))sort.value='';filterSort.value=sort.value;filterDescending.value=descending.value
+ if(sort.value&&!columns.value.some(c=>c.name===sort.value))sort.value=''
  const available=(condition:TableFilter)=>!condition.column||nextColumns.some(column=>column.name===condition.column)
  appliedFilter.value=appliedFilter.value.filter(available)
  filterRows.value=filterRows.value.filter(available)
@@ -244,16 +243,12 @@ async function initialize(){
 }
 function refresh(){guard(()=>perform(initialize),uncertain.value||sessionChanged.value||attemptedCurrentEdit())}
 function navigate(number:number){guard(()=>perform(()=>loadPage(number)))}
-function applySearch(filters:TableFilter[],sortColumn:string,sortDescending:boolean,onSuccess?:()=>void){
+function applyFilters(filters:TableFilter[],onSuccess?:()=>void){
  guard(()=>perform(async()=>{
-  const previous={filter:appliedFilter.value,sort:sort.value,descending:descending.value}
+  const previous=appliedFilter.value
   appliedFilter.value=filters
-  sort.value=sortColumn
-  descending.value=sortDescending
   try{await loadPage(1)}catch(error){
-   appliedFilter.value=previous.filter
-   sort.value=previous.sort
-   descending.value=previous.descending
+   appliedFilter.value=previous
    throw error
   }
   onSuccess?.()
@@ -261,13 +256,11 @@ function applySearch(filters:TableFilter[],sortColumn:string,sortDescending:bool
 }
 function search(){
  const conditions=filterRows.value.map(({join,column,operator,value})=>({join,column,operator,value}))
- applySearch(conditions,filterSort.value,filterDescending.value)
+ applyFilters(conditions)
 }
 function resetSearch(){
- applySearch([], '', false,()=>{
+ applyFilters([],()=>{
   filterRows.value=[emptyFilterRow()]
-  filterSort.value=''
-  filterDescending.value=false
  })
 }
 function changeSort(name:string){
@@ -276,7 +269,6 @@ function changeSort(name:string){
   descending.value=!!name&&(name!==previous||!wasDescending)
   sort.value=name
   try{await loadPage(1)}catch(e){sort.value=previous;descending.value=wasDescending;throw e}
-  filterSort.value=name;filterDescending.value=descending.value
  })})
 }
 function selectSection(value:TableSection){section.value=value;emit('section',value)}
@@ -371,7 +363,7 @@ onUnmounted(()=>{disposed=true;window.clearTimeout(saveOnClickTimer);document.re
  <button v-if="!transactionID" class="native-button" @click="beginTransaction" :disabled="running||!connected||!columns.length||profile.tunnelMode==='http'" :title="profile.tunnelMode==='http'?'PHP 中转暂不支持跨请求事务':'在独立会话中开始 InnoDB 事务'"><GitBranch :size="13"/>开始事务</button>
  <template v-else><button class="native-button" @click="commitTransaction" :disabled="running||dirty||transactionUncertain" title="先保存当前记录，再提交事务"><Check :size="13"/>提交事务</button><button class="native-button" data-preserve-record-draft @click="rollbackTransaction" :disabled="running"><RotateCcw :size="13"/>{{transactionUncertain?'结束事务':'回滚事务'}}</button><span class="table-transaction-state">{{transactionUncertain?'提交状态未确认':transactionPending?'事务中 · 未提交变更':'事务中'}}</span></template>
  <button class="native-button" @click="toggleCellEditor" :class="{pressed:showCellEditor}" :disabled="!columns.length"><PanelRight :size="13"/>单元格编辑器</button>
- <button class="native-button" @click="showFilters=!showFilters" :class="{pressed:showFilters}"><SlidersHorizontal :size="13"/>筛选 &amp; 排序</button>
+ <button class="native-button" @click="showFilters=!showFilters" :class="{pressed:showFilters}"><SlidersHorizontal :size="13"/>筛选</button>
  <button class="native-button" @click="showColumns=!showColumns;if(showColumns)showCellEditor=false" :class="{pressed:showColumns}" :disabled="!columns.length"><Columns3 :size="13"/>列</button>
  <button class="native-button" data-preserve-record-draft @click="undo" :disabled="running||!dirty"><Undo2 :size="13"/>撤销修改</button></template><button v-if="section!=='data'" class="native-button" :disabled="running||!connected" @click="emit('design')"><Pencil :size="13"/>设计表</button><button class="native-button" @click="refresh" :disabled="running||!connected"><RefreshCw :size="13"/>刷新</button><button v-if="running" class="native-button" @click="stop"><Square :size="12"/>停止</button></div>
  <div v-if="showColumns&&section==='data'" class="table-column-panel"><div class="table-column-actions"><button class="native-button" @click="allColumns">显示全部列</button><button class="native-button" @click="resetColumnWidth()">恢复默认列宽</button></div><div class="table-column-list"><label v-for="{column} in projectedColumns" :key="column.name"><input type="checkbox" :checked="!hiddenColumns.has(column.name)" :disabled="!hiddenColumns.has(column.name)&&visibleColumns.length===1" @change="toggleColumn(column)"/><span :title="column.name+' · '+column.type">{{column.name}}</span><input type="number" min="72" max="1200" :value="columnWidth(column)" :aria-label="column.name+'列宽'" @change="setColumnWidth(column,$event)"/><span>px</span></label></div></div>
@@ -397,9 +389,6 @@ onUnmounted(()=>{disposed=true;window.clearTimeout(saveOnClickTimer);document.re
    </div>
   </div>
   <div class="table-filter-actions">
-   <SearchableSelect :id="'data-sort-column-'+instanceID" label="排序字段" v-model="filterSort" :options="sortColumnOptions" :disabled="running" :allowCustom="false"/>
-   <SearchableSelect :id="'data-sort-direction-'+instanceID" label="排序方向" :modelValue="filterDescending?'desc':'asc'"
-    :options="[{value:'asc',label:'升序'},{value:'desc',label:'降序'}]" :disabled="running" :allowCustom="false" @update:modelValue="filterDescending=$event==='desc'"/>
    <button class="native-button" @click="search" :disabled="running||!connected||!columns.length"><Search :size="13"/>查询</button>
    <button class="native-button" @click="resetSearch" :disabled="running||!connected">清空</button>
   </div>

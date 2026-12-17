@@ -73,7 +73,7 @@ it('automatically saves an edited value inside the current transaction and leave
  expect(updates()).toHaveLength(1);expect(updates()[0]![3].transactionId).toBe('qa-transaction');expect(root.textContent).toContain('尚未提交');expect(admin.mock.calls.some(call=>call[3].operation==='transaction-commit')).toBe(false)
 })
 it('sorts native column values descending first, then ascending, and clears back to the default without removing the filter',async()=>{
- await mount();button('筛选 & 排序').click();await settle();const filter=root.querySelector<HTMLInputElement>('[aria-label="查询内容"]')!
+ await mount();button('筛选').click();await settle();const filter=root.querySelector<HTMLInputElement>('[aria-label="查询内容"]')!
  filter.value='value';filter.dispatchEvent(new Event('input',{bubbles:true}));await settle();button('查询').click();await settle()
  const heading=Array.from(root.querySelectorAll<HTMLButtonElement>('.table-sort-button')).find(node=>node.textContent==='value')!
  heading.click();await settle();expect(heading.closest('th')?.getAttribute('aria-sort')).toBe('descending');expect(admin.mock.calls.at(-1)![3].sql).toContain('ORDER BY `items`.`value` DESC,`items`.`id` ASC')
@@ -82,7 +82,8 @@ it('sorts native column values descending first, then ascending, and clears back
  expect(sql).toContain('WHERE');expect(sql).toContain(sqlText('value'));expect(sql).toContain('ORDER BY `items`.`id` ASC LIMIT');expect(root.querySelector('[aria-label="清除排序"]')).toBeNull();expect(heading.closest('th')?.hasAttribute('aria-sort')).toBe(false)
 })
 it('mixes AND and OR between filter rows, keeps applied conditions across pages, and supports removing and clearing rows',async()=>{
- await mount();button('筛选 & 排序').click();await settle()
+ await mount();button('筛选').click();await settle()
+ expect(root.querySelector('.table-data-filter [aria-label="排序字段"], .table-data-filter [aria-label="排序方向"]')).toBeNull()
  async function enter(label:string,value:string){
   const input=root.querySelector<HTMLInputElement>('input[aria-label="'+label+'"]')!
   input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await settle()
@@ -111,7 +112,8 @@ it('mixes AND and OR between filter rows, keeps applied conditions across pages,
  button('跳转').click();await settle();expect(sql()).toContain('WHERE ('+nameFilter+' OR '+idFilter+' AND '+upperFilter+')');expect(sql()).toContain('OFFSET 1000;')
  root.querySelector<HTMLButtonElement>('[aria-label="删除条件 1"]')!.click();await settle()
  button('查询').click();await settle();expect(sql()).toContain('WHERE ('+idFilter+' AND '+upperFilter+')');expect(sql()).not.toContain(nameFilter);expect(sql()).toContain('OFFSET 0;')
- button('清空').click();await settle();expect(sql()).not.toContain(' WHERE ');expect(root.querySelectorAll('.table-filter-row')).toHaveLength(1)
+ root.querySelector<HTMLButtonElement>('.table-sort-button')!.click();await settle()
+ button('清空').click();await settle();expect(sql()).not.toContain(' WHERE ');expect(sql()).toContain('ORDER BY `items`.`id` DESC');expect(root.querySelectorAll('.table-filter-row')).toHaveLength(1)
  expect(root.querySelector<HTMLInputElement>('[aria-label="查询条件"]')?.value).toBe('等于')
 })
 it('rejects a stale confirmation after a session change or page refresh',async()=>{
