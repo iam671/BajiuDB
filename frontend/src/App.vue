@@ -11,6 +11,7 @@ import InlineGroupEditor from './InlineGroupEditor.vue'
 import DatabaseTools, {type DatabaseToolMode} from './DatabaseTools.vue'
 import QueryEditor from './QueryEditor.vue'
 import SqlConsole from './SqlConsole.vue'
+import RedisBrowser from './RedisBrowser.vue'
 import CellValueDialog from './CellValueDialog.vue'
 import {cellValueError,quickKind,type CellValueRequest} from './cellValueTools'
 import type {CellDraft} from './tableEditing'
@@ -110,7 +111,7 @@ const nativeWindows=hasNativeWindows()
 const menu = ref('')
 const contextMenu = reactive({open:false,x:0,y:0,kind:'connection' as 'root'|'group'|'connection'|'database'|'table'|'table-blank'|'tab',database:'',connectionID:'',table:'',tabID:'objects',fromObjectList:false})
 const databaseTool=ref<{profile:Profile;database:string;mode:Exclude<DatabaseToolMode,'console'>;table?:string;initialSQL?:string}|null>(null)
-type WorkspaceDocument={id:string;title:string;profile:Profile;database:string;busy?:boolean}&({kind:'query';initialSQL:string;dirty:boolean}|{kind:'console';dirty:boolean}|{kind:'table';table:string;section:TableSection;dirty:boolean}|{kind:'design';table?:string;dirty:boolean})
+type WorkspaceDocument={id:string;title:string;profile:Profile;database:string;busy?:boolean}&({kind:'query';initialSQL:string;dirty:boolean}|{kind:'console';dirty:boolean}|{kind:'table';table:string;section:TableSection;dirty:boolean}|{kind:'design';table?:string;dirty:boolean}|{kind:'redis';dirty:boolean;refresh:number})
 const workspaceTabs=ref<WorkspaceDocument[]>([]),activeWorkspaceTab=ref('objects')
 const tableRefreshes=reactive<Record<string,number>>({})
 const clearTask=ref(''),clearingTable=ref('')
@@ -148,12 +149,30 @@ function closeWorkspaceTabs(mode:'others'|'all'|'current',target:string){
 }
 const queryDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'query'}>=>tab.kind==='query'))
 const consoleDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'console'}>=>tab.kind==='console'))
+const redisDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'redis'}>=>tab.kind==='redis'))
+function openRedisTab(profile:Profile,database:string,refresh=false){
+ if(!sessions[profile.id]||busy.value||dialogOpen.value||groupDialogOpen.value)return
+ if(selectedID.value!==profile.id||selectedDatabase.value||selectedRowKey.value!==database)selectProfile(profile)
+ selectedRowKey.value=database
+ databaseNodeSelected.value=true
+ expandedConnections.add(profile.id)
+ openedDatabases.add(profile.id+'/'+database)
+ const existing=redisDocuments.value.find(tab=>tab.profile.id===profile.id&&tab.database===database)
+ if(existing){
+  if(refresh)existing.refresh++
+  activateWorkspaceTab(existing.id)
+  return
+ }
+ const id=crypto.randomUUID()
+ workspaceTabs.value.push({kind:'redis',id,title:'DB '+database,profile:{...profile},database,dirty:false,refresh:0})
+ activateWorkspaceTab(id)
+}
 function createConsoleTab(profile:Profile,database:string){const tab:WorkspaceDocument={kind:'console',id:crypto.randomUUID(),title:profile.name+' - 命令行界面',profile:{...profile},database,dirty:false};workspaceTabs.value.push(tab);activateWorkspaceTab(tab.id)}
 const designDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'design'}>=>tab.kind==='design'))
 function openDesignTab(profile:Profile,database:string,table?:string){if(!mysqlFamily(profile))return;closeMenus();if(!sessions[profile.id]){showNavigationError('请先打开连接');return}let tab=table?workspaceTabs.value.find(t=>t.kind==='design'&&t.profile.id===profile.id&&t.database===database&&t.table===table):undefined;if(!tab){tab={kind:'design',id:crypto.randomUUID(),title:table?table+' - 设计':'无标题 - 表',profile:{...profile},database,table,dirty:false};workspaceTabs.value.push(tab)}activateWorkspaceTab(tab.id)}
 async function designSaved(tab:Extract<WorkspaceDocument,{kind:'design'}>,name:string){const renamed=tab.table!==name;tab.table=name;if(!renamed)refreshShownDDL(tab.profile.id,tab.database,name);tab.title=name+' - 设计';try{const session=sessions[tab.profile.id]?.connectedAt,request=objectRequest,result=await api.ListObjects(tab.profile.id,tab.database,'tables');if(sessions[tab.profile.id]?.connectedAt!==session)return;treeObjects[treeKey(tab.profile.id,tab.database,'tables')]=result.objects;if(request===objectRequest&&selectedID.value===tab.profile.id&&selectedDatabase.value===tab.database&&category.value==='tables'){objects.value=result.objects;truncated.value=result.truncated}}catch(e){showNavigationError('结构已保存，但表列表刷新失败：'+errorText(e))}}
 const tableDocuments=computed(()=>workspaceTabs.value.filter((tab):tab is Extract<WorkspaceDocument,{kind:'table'}>=>tab.kind==='table'))
-function closeWorkspaceTab(id:string){const tab=workspaceTabs.value.find(tab=>tab.id===id);if(tab?.kind==='design'&&tab.dirty){ask('关闭设计并放弃修改？','当前表设计有未保存的修改，关闭将丢弃设计草稿并取消请求，已完成的结构变更不会回滚。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='table'&&(tab.dirty||tab.busy)){ask('关闭表并放弃修改？','当前表有未保存记录或尚未结束的事务，关闭将放弃草稿并请求回滚未提交事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='console'&&tab.dirty){ask('关闭命令行界面？','当前有尚未执行的输入或正在执行的命令。关闭将丢弃输入并取消客户端请求，已提交操作不会自动回滚。','关闭命令行',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='query'&&tab.dirty){ask('关闭查询并放弃修改？','关闭将放弃 SQL 和结果数据草稿，并请求回滚未提交的结果事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}removeWorkspaceTab(id)}
+function closeWorkspaceTab(id:string){const tab=workspaceTabs.value.find(tab=>tab.id===id);if(tab?.kind==='redis'&&(tab.dirty||tab.busy)){ask('关闭 Redis 标签？','此标签有未保存的修改或正在执行的操作。','关闭标签',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='design'&&tab.dirty){ask('关闭设计并放弃修改？','当前表设计有未保存的修改，关闭将丢弃设计草稿并取消请求，已完成的结构变更不会回滚。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='table'&&(tab.dirty||tab.busy)){ask('关闭表并放弃修改？','当前表有未保存记录或尚未结束的事务，关闭将放弃草稿并请求回滚未提交事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='console'&&tab.dirty){ask('关闭命令行界面？','当前有尚未执行的输入或正在执行的命令。关闭将丢弃输入并取消客户端请求，已提交操作不会自动回滚。','关闭命令行',()=>removeWorkspaceTab(id),true);return}if(tab?.kind==='query'&&tab.dirty){ask('关闭查询并放弃修改？','关闭将放弃 SQL 和结果数据草稿，并请求回滚未提交的结果事务。','放弃修改',()=>removeWorkspaceTab(id),true);return}removeWorkspaceTab(id)}
 function openTableTab(profile:Profile,database:string,table:string,section:TableSection='data'){
  if(!mysqlFamily(profile)){createQueryTab(profile,database,table);return}
  closeMenus();if(!sessions[profile.id]){showNavigationError('请先打开连接');return}
@@ -484,6 +503,7 @@ async function toggleConnection(p:Profile){if(busy.value)return;if(expandedConne
 async function disconnect(){const id=selectedID.value;if(!id||busy.value)return;busy.value='disconnect';try{await api.Disconnect(id);delete sessions[id];clearDatabaseState(id);expandedConnections.delete(id);selectedDatabase.value='';invalidateObjects();}catch(e){showNavigationError(errorText(e))}finally{busy.value=''}}
 async function selectDatabase(p:Profile,database:string,kind:Category='tables',expand=true,activateObjects=true){
   if(busy.value||dialogOpen.value||!sessions[p.id])return
+  if(engineOf(p)==='redis'){openRedisTab(p,database);return}
   if(activateObjects)activeWorkspaceTab.value='objects'
   const sameScope=selectedID.value===p.id&&selectedDatabase.value===database&&category.value===kind
   selectedID.value=p.id;selectedGroupID.value=p.groupId??'';selectedDatabase.value=database;databaseNodeSelected.value=false;category.value=kind;objectSearch.value='';expandedConnections.add(p.id);selectedRowKey.value='';clearTableSelection()
@@ -493,6 +513,7 @@ async function selectDatabase(p:Profile,database:string,kind:Category='tables',e
 }
 function selectDatabaseInfo(p:Profile,database:string){
  if(busy.value||dialogOpen.value||groupDialogOpen.value||!sessions[p.id])return
+ if(engineOf(p)==='redis'){openRedisTab(p,database);return}
  if(databaseIsOpen(p.id,database)||(objectsLoading.value&&selectedID.value===p.id&&selectedDatabase.value===database))void selectDatabase(p,database,'tables',false)
  else{selectProfile(p);selectedRowKey.value=database}
  databaseNodeSelected.value=true
@@ -508,6 +529,7 @@ async function loadObjects(){
 async function changeCategory(kind:Category){activeWorkspaceTab.value='objects';category.value=kind;databaseNodeSelected.value=false;if(selectedDatabase.value)await loadObjects()}
 function toggleDatabase(p:Profile,database:string){
   if(busy.value||dialogOpen.value||groupDialogOpen.value||!sessions[p.id])return
+  if(engineOf(p)==='redis'){openRedisTab(p,database);return}
   const key=p.id+'/'+database
   const pending=objectsLoading.value&&selectedID.value===p.id&&selectedDatabase.value===database
   if(!databaseIsOpen(p.id,database)&&!pending){void selectDatabase(p,database);databaseNodeSelected.value=true;return}
@@ -517,6 +539,7 @@ async function refresh(){if(busy.value||!live.value)return;if(selectedDatabase.v
 function focusWorkspaceRow(row?:WorkspaceRow){selectedRowKey.value=row?.key??''}
 function selectWorkspaceRow(row:WorkspaceRow,event?:MouseEvent|KeyboardEvent){
  if(busy.value||objectsLoading.value)return
+ if(row.database&&selected.value&&engineOf(selected.value)==='redis'){openRedisTab(selected.value,row.database);return}
  if(row.kind!=='tables'||!selectedDatabase.value){clearTableSelection();focusWorkspaceRow(row);return}
  const rows=workspaceRows.value.filter(item=>item.kind==='tables'),toggle=!!(event?.ctrlKey||event?.metaKey)
  let keys=toggle?new Set(selectedTableKeys.value):new Set<string>()
@@ -576,7 +599,7 @@ function contextFor(e:MouseEvent,p:Profile){selectProfile(p);showContext(e,'conn
 function contextForRoot(e:MouseEvent){selectRoot();showContext(e,'root')}
 function contextForGroup(e:MouseEvent,id:string){selectConnectionGroup(id);showContext(e,'group')}
 function contextForTab(e:MouseEvent,id:string){contextMenu.tabID=id;showContext(e,'tab')}
-function contextForDatabase(e:MouseEvent,p:Profile,database:string){selectDatabaseInfo(p,database);contextMenu.database=database;contextMenu.connectionID=p.id;showContext(e,'database')}
+function contextForDatabase(e:MouseEvent,p:Profile,database:string){if(engineOf(p)!=='redis')selectDatabaseInfo(p,database);contextMenu.database=database;contextMenu.connectionID=p.id;showContext(e,'database')}
 function contextForWorkspaceRow(e:MouseEvent,row:WorkspaceRow){if(row.object?.kind==='tables'&&selected.value){if(!workspaceRowSelected(row))selectWorkspaceRow(row);contextMenu.table=row.name;contextMenu.database=selectedDatabase.value;contextMenu.connectionID=selected.value.id;showContext(e,'table',true);return}if(row.database&&selected.value)contextForDatabase(e,selected.value,row.database)}
 function contextForObjectBlank(event:MouseEvent){
  const target=event.target,p=selected.value,db=selectedDatabase.value
@@ -621,6 +644,16 @@ async function databaseChanged(operation:string,name:string){
  try{sessions[target.profile.id]=await api.RefreshDatabases(target.profile.id);if(operation==='drop')closeDatabase(target.profile,target.database,true);else if(operation==='create'){selectProfile(target.profile);selectedRowKey.value=name;databaseNodeSelected.value=true}}
  catch(e){showNavigationError(errorText(e))}
 }
+function newDatabaseItem(profile?:Profile):MenuItem{
+ const eligible=profiles.value.filter(p=>mysqlFamily(p)&&sessions[p.id])
+ const target=profile??(eligible.length===1?eligible[0]:undefined)
+ const action=(p:Profile)=>()=>{if(sessions[p.id])showDatabaseTool(p,'','create')}
+ return {
+  label:'新建数据库',group:'schema',disabled:!!busy.value||(target?!sessions[target.id]:!eligible.length),
+  children:!profile&&eligible.length>1?eligible.map(p=>({label:p.name+' · '+address(p),action:action(p)})):undefined,
+  action:target?action(target):()=>{},
+ }
+}
 function contextItems():MenuItem[]{
  if(contextMenu.kind==='tab'){
   const id=contextMenu.tabID
@@ -639,12 +672,12 @@ function contextItems():MenuItem[]{
 
  if(contextMenu.kind==='database'){
   const p=profiles.value.find(p=>p.id===contextMenu.connectionID),database=contextMenu.database;if(!p)return []
-  if(!mysqlFamily(p))return [{label:databaseIsOpen(p.id,database)?'关闭数据库':'打开数据库',group:'session',action:()=>databaseIsOpen(p.id,database)?closeDatabase(p,database):void selectDatabase(p,database)},{label:'新建查询',group:'query',action:()=>createQueryTab(p,database)},{label:'刷新',group:'refresh',action:()=>void refreshTableList(p,database)}]
+  if(!mysqlFamily(p))return [{label:databaseIsOpen(p.id,database)?'关闭数据库':'打开数据库',group:'session',action:()=>databaseIsOpen(p.id,database)?closeDatabase(p,database):void selectDatabase(p,database)},{label:'新建查询',group:'query',action:()=>createQueryTab(p,database)},{label:'刷新',group:'refresh',action:()=>engineOf(p)==='redis'?openRedisTab(p,database,true):void refreshTableList(p,database)}]
   return [{label:databaseIsOpen(p.id,database)?'关闭数据库':'打开数据库',group:'session',action:()=>{if(databaseIsOpen(p.id,database))closeDatabase(p,database);else void selectDatabase(p,database)}},...([['alter','编辑数据库'],['create','新建数据库'],['drop','删除数据库'],['query','新建查询'],['console','命令行界面'],['run','运行SQL文件'],['dump','转储SQL文件'],['dictionary','数据字典'],['model','逆向数据库到模型']] as [DatabaseToolMode,string][]).map<MenuItem>(([mode,label])=>mode==='dump'?dumpMenu(p,database,'tools'):({label,group:['alter','create','drop'].includes(mode)?'schema':mode==='query'?'query':'tools',danger:mode==='drop',action:()=>showDatabaseTool(p,database,mode)})),{label:'刷新',group:'refresh',action:async()=>{try{sessions[p.id]=await api.RefreshDatabases(p.id);if(databaseIsOpen(p.id,database)){await selectDatabase(p,database);await loadObjects()}}catch(e){showNavigationError(errorText(e))}}}]
  }
- if(contextMenu.kind==='connection')return [...connectionMenu().slice(0,3),{label:'移至分组…',group:'group',disabled:!selected.value||!!busy.value||(!connectionGroups.value.length&&!selected.value.groupId),action:showGroupDialog},...connectionMenu().slice(3)]
+ if(contextMenu.kind==='connection')return [...connectionMenu().slice(0,3),...(selected.value&&mysqlFamily(selected.value)?[newDatabaseItem(selected.value)]:[]),{label:'移至分组…',group:'group',disabled:!selected.value||!!busy.value||(!connectionGroups.value.length&&!selected.value.groupId),action:showGroupDialog},...connectionMenu().slice(3)]
  const items:MenuItem[]=[{label:'新建连接…',group:'create',disabled:!!busy.value||!!fatalError.value,action:create}]
- if(contextMenu.kind==='root')items.push({label:'新建组',group:'create',disabled:!!busy.value||!!fatalError.value,action:()=>beginGroupEdit()})
+ if(contextMenu.kind==='root')items.push({label:'新建组',group:'create',disabled:!!busy.value||!!fatalError.value,action:()=>beginGroupEdit()},newDatabaseItem())
  else items.push({label:'重命名组',group:'manage',disabled:!!busy.value||!!fatalError.value,action:()=>beginGroupEdit(selectedConnectionGroup.value)},{label:'删除组',group:'danger',disabled:!!busy.value||!!fatalError.value,danger:true,action:removeGroup})
  items.push({label:'关闭所有连接',group:'session',disabled:!!busy.value||!Object.keys(sessions).length,action:disconnectAll})
  return items
@@ -805,8 +838,8 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
                 <button class="tree-row tree-connection" :draggable="!busy&&!loading&&!dialogOpen&&!groupDialogOpen&&!groupEditor.active" @dragstart.stop="startConnectionDrag($event,p)" @dragend.stop="endConnectionDrag" :class="{dragging:draggedConnectionID===p.id,selected:selectedID===p.id&&!selectedDatabase&&!selectedRow?.database,connected:!!sessions[p.id]}" role="treeitem" :aria-expanded="connectionHasDatabases(p.id)?expandedConnections.has(p.id):undefined" :aria-selected="selectedID===p.id&&!selectedDatabase&&!selectedRow?.database" data-tree-row :title="p.name+' · '+address(p)" @click="selectProfile(p)" @dblclick="toggleConnection(p)" @contextmenu.prevent.stop="contextFor($event,p)" @keydown="treeKeys" @keydown.enter.prevent="openConnection(p)" @keydown.right.prevent="expandedConnections.has(p.id)||toggleConnection(p)" @keydown.left.prevent="expandedConnections.delete(p.id)"><span v-if="connectionHasDatabases(p.id)" class="tree-expander" @click.stop="toggleConnection(p)"><ChevronDown v-if="expandedConnections.has(p.id)" :size="12"/><ChevronRight v-else :size="12"/></span><span v-else class="tree-expander" aria-hidden="true"></span><DatabaseEngineIcon :engine="p.engine" :size="16" :state="sessions[p.id]?'connected':'disconnected'"/><span class="tree-label">{{p.name}}</span><LoaderCircle v-if="(busy==='connect'&&selectedID===p.id)||movingConnectionID===p.id" :size="12" class="spin"/></button>
                 <div v-if="expandedConnections.has(p.id)&&connectionHasDatabases(p.id)" role="group">
                   <template v-for="db in visibleDatabases(p)" :key="db">
-                    <button class="tree-row tree-database" :class="{selected:selectedID===p.id&&databaseNodeSelected&&(selectedDatabase===db||selectedRow?.database===db)}" role="treeitem" :aria-expanded="databaseIsOpen(p.id,db)?expandedDatabases.has(p.id+'/'+db):undefined" :aria-selected="selectedID===p.id&&databaseNodeSelected&&(selectedDatabase===db||selectedRow?.database===db)" data-tree-row :title="db" @click="selectDatabaseInfo(p,db)" @contextmenu.prevent.stop="contextForDatabase($event,p,db)" @dblclick="toggleDatabase(p,db)" @keydown="treeKeys" @keydown.enter.prevent="selectDatabase(p,db)" @keydown.right.prevent="selectDatabase(p,db)" @keydown.left.prevent="expandedDatabases.delete(p.id+'/'+db)"><span v-if="databaseIsOpen(p.id,db)" class="tree-expander" @click.stop="toggleDatabase(p,db)"><ChevronDown v-if="expandedDatabases.has(p.id+'/'+db)" :size="12"/><ChevronRight v-else :size="12"/></span><span v-else class="tree-expander" aria-hidden="true"></span><Database :size="15" :class="databaseIconClass(p.id,db)"/><span class="tree-label">{{db}}</span></button>
-                    <div v-if="databaseIsOpen(p.id,db)&&expandedDatabases.has(p.id+'/'+db)" role="group">
+                    <button class="tree-row tree-database" :class="{selected:selectedID===p.id&&databaseNodeSelected&&(selectedDatabase===db||selectedRow?.database===db)}" role="treeitem" :aria-expanded="engineOf(p)!=='redis'&&databaseIsOpen(p.id,db)?expandedDatabases.has(p.id+'/'+db):undefined" :aria-selected="selectedID===p.id&&databaseNodeSelected&&(selectedDatabase===db||selectedRow?.database===db)" data-tree-row :title="db" @click="selectDatabaseInfo(p,db)" @contextmenu.prevent.stop="contextForDatabase($event,p,db)" @dblclick="toggleDatabase(p,db)" @keydown="treeKeys" @keydown.enter.prevent="selectDatabase(p,db)" @keydown.right.prevent="selectDatabase(p,db)" @keydown.left.prevent="expandedDatabases.delete(p.id+'/'+db)"><span v-if="engineOf(p)!=='redis'&&databaseIsOpen(p.id,db)" class="tree-expander" @click.stop="toggleDatabase(p,db)"><ChevronDown v-if="expandedDatabases.has(p.id+'/'+db)" :size="12"/><ChevronRight v-else :size="12"/></span><span v-else class="tree-expander" aria-hidden="true"></span><Database :size="15" :class="databaseIconClass(p.id,db)"/><span class="tree-label">{{db}}</span></button>
+                    <div v-if="engineOf(p)!=='redis'&&databaseIsOpen(p.id,db)&&expandedDatabases.has(p.id+'/'+db)" role="group">
                      <template v-for="c in categoriesFor(p)" :key="c[0]">
                       <button class="tree-row tree-category" :class="{selected:selectedID===p.id&&selectedDatabase===db&&!databaseNodeSelected&&category===c[0]&&!selectedObject}" role="treeitem" :aria-expanded="categoryExpandable(p,db,c[0])?expandedCategories.has(treeKey(p.id,db,c[0])):undefined" data-tree-row @click="selectDatabase(p,db,c[0])" @dblclick="toggleCategory(p,db,c[0])" @contextmenu.prevent.stop="c[0]==='tables'&&contextForTable($event,p,db)" @keydown="treeKeys" @keydown.enter.prevent="toggleCategory(p,db,c[0])" @keydown.right.prevent="toggleCategory(p,db,c[0],true)" @keydown.left.prevent="toggleCategory(p,db,c[0],false)"><span v-if="categoryExpandable(p,db,c[0])" class="tree-expander" @click.stop="toggleCategory(p,db,c[0])"><ChevronDown v-if="expandedCategories.has(treeKey(p.id,db,c[0]))" :size="12"/><ChevronRight v-else :size="12"/></span><span v-else class="tree-expander"></span><component :is="c[2]" :size="15" :class="'category-'+c[0]"/><span>{{c[1]}}</span></button>
                       <div v-if="expandedCategories.has(treeKey(p.id,db,c[0]))" role="group">
@@ -836,7 +869,7 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
            <div ref="workspaceTabStrip" class="object-tab-strip" role="tablist" aria-label="工作区标签页" @wheel="wheelWorkspaceTabs" @scroll="measureWorkspaceTabs();closeMenus()">
             <button id="workspace-tab-objects" class="object-tab" :class="{active:activeWorkspaceTab==='objects'}" role="tab" :aria-selected="activeWorkspaceTab==='objects'" aria-controls="workspace-panel-objects" :tabindex="activeWorkspaceTab==='objects'?0:-1" @click="activateWorkspaceTab('objects')" @contextmenu.prevent.stop="contextForTab($event,'objects')" @keydown="workspaceTabKeys($event,'objects')"><FolderOpen :size="14"/>对象</button>
             <div v-for="tab in workspaceTabs" :key="tab.id" class="query-workspace-tab" :class="{active:activeWorkspaceTab===tab.id}" role="presentation" @contextmenu.prevent.stop="contextForTab($event,tab.id)">
-             <button :id="'workspace-tab-'+tab.id" class="object-tab query-tab-button" :class="{active:activeWorkspaceTab===tab.id}" role="tab" :aria-selected="activeWorkspaceTab===tab.id" :aria-controls="'workspace-panel-'+tab.id" :tabindex="activeWorkspaceTab===tab.id?0:-1" :title="tab.title+' · '+tab.profile.name+' / '+tab.database" @click="activateWorkspaceTab(tab.id)" @keydown="workspaceTabKeys($event,tab.id)"><component :is="tab.kind==='table'?Table2:tab.kind==='design'?Pencil:tab.kind==='console'?SquareTerminal:FileCode2" :size="14"/><span>{{tab.title}}{{tab.dirty?' *':''}}</span></button>
+             <button :id="'workspace-tab-'+tab.id" class="object-tab query-tab-button" :class="{active:activeWorkspaceTab===tab.id}" role="tab" :aria-selected="activeWorkspaceTab===tab.id" :aria-controls="'workspace-panel-'+tab.id" :tabindex="activeWorkspaceTab===tab.id?0:-1" :title="tab.title+' · '+tab.profile.name+' / '+tab.database" @click="activateWorkspaceTab(tab.id)" @keydown="workspaceTabKeys($event,tab.id)"><component :is="tab.kind==='table'?Table2:tab.kind==='design'?Pencil:tab.kind==='console'?SquareTerminal:tab.kind==='redis'?Database:FileCode2" :size="14"/><span>{{tab.title}}{{tab.dirty?' *':''}}</span></button>
              <button class="query-tab-close" :tabindex="activeWorkspaceTab===tab.id?0:-1" :aria-label="'关闭'+tab.title" :title="'关闭'+tab.title" @click.stop="closeWorkspaceTab(tab.id)"><X :size="12"/></button>
             </div>
            </div>
@@ -867,6 +900,7 @@ onUnmounted(()=>{if(clearTask.value)void api.CancelDatabaseTask(clearTask.value)
           </div>
           <div class="object-list-status"><span>{{workspaceRows.length}} 个{{scopeName}}<span v-if="truncated">（最多显示 10,000 项，请缩小范围）</span></span><span v-if="selectedDatabase&&category==='tables'">行数为服务器估计值</span></div>
           </div>
+          <RedisBrowser v-for="tab in redisDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" :refreshKey="tab.refresh" @dirty="tab.dirty=$event" @busy="tab.busy=$event" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)"/>
           <SqlConsole v-for="tab in consoleDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @dirty="tab.dirty=$event" @database-change="tab.database=$event" @close="closeWorkspaceTab(tab.id)"/>
           <QueryEditor v-for="tab in queryDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :initialSQL="tab.initialSQL" :tableRefreshes="tableRefreshes" @design="(database,table)=>openDesignTab(tab.profile,database,table)" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)" @quick-edit="cellValuePicker=$event" @dirty="tab.dirty=$event" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]"/>
           <TableDesigner v-for="tab in designDocuments" v-show="activeWorkspaceTab===tab.id" :id="'workspace-panel-'+tab.id" :key="tab.id" role="tabpanel" :aria-labelledby="'workspace-tab-'+tab.id" :profile="tab.profile" :database="tab.database" :table="tab.table" :active="activeWorkspaceTab===tab.id" :connected="!!sessions[tab.profile.id]" :sessionKey="sessions[tab.profile.id]?.connectedAt??''" @dirty="tab.dirty=$event" @saved="name=>designSaved(tab,name)" @details="detailDialog=$event" @index-fields="indexFieldsPicker=$event" @request-name="tableNamePrompt=$event" @confirm="request=>ask(request.title,request.body,request.label,request.action,true)"/>

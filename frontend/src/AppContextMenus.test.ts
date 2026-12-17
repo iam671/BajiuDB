@@ -48,6 +48,17 @@ it.each([['.object-table tbody tr','结构和数据...',true],['.tree-table','�
  expect(root.querySelector('.dump-feedback')?.textContent).toContain('items.sql')
 })
 it('groups connection, root, group, table and blank-area menus without changing their commands',async()=>{
- await mount();await context('.tree-connection');expect(groups()).toEqual([['关闭连接'],['编辑连接…','复制连接…'],['移至分组…'],['删除连接']]);await context('.tree-root');expect(groups()).toEqual([['新建连接…','新建组'],['关闭所有连接']]);await context('.tree-group');expect(groups()).toEqual([['新建连接…'],['重命名组'],['删除组'],['关闭所有连接']])
+ await mount();await context('.tree-connection');expect(groups()).toEqual([['关闭连接'],['编辑连接…','复制连接…'],['新建数据库'],['移至分组…'],['删除连接']]);await context('.tree-root');expect(groups()).toEqual([['新建连接…','新建组'],['新建数据库'],['关闭所有连接']]);await context('.tree-group');expect(groups()).toEqual([['新建连接…'],['重命名组'],['删除组'],['关闭所有连接']])
  root.querySelector('.tree-database')!.dispatchEvent(mouse('dblclick'));await settle();await context('.object-table tbody tr');expect(groups()).toEqual([['新建表','设计表'],['导入向导','导出向导','转储SQL文件'],['数据字典','数据生成','运行SQL文件...','在数据库中查询'],['清空表','删除表'],['刷新']]);await context('.object-list-scroll');expect(groups()).toEqual([['新建表'],['导入向导','导出向导'],['数据字典','数据生成','运行SQL文件'],['在数据库中查找'],['刷新']])
+})
+
+it('opens database creation from the root on the connected MySQL server',async()=>{
+ const admin=vi.fn(async()=>({results:[],completed:1,error:'',text:''}))
+ Object.assign(window.go!.main.App,{DatabaseAdmin:admin})
+ await mount()
+ await context('.tree-root')
+ button('新建数据库').click()
+ await settle()
+ expect(root.querySelector('.db-tools-window')?.textContent).toContain('新建数据库')
+ expect(admin).toHaveBeenCalledWith(expect.any(String),'qa','',{operation:'catalog'})
 })

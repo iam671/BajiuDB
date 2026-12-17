@@ -16,15 +16,16 @@ import (
 )
 
 type AdminRequest struct {
-	Operation     string   `json:"operation"`
-	Name          string   `json:"name"`
-	Charset       string   `json:"charset"`
-	Collation     string   `json:"collation"`
-	SQL           string   `json:"sql"`
-	SQLMode       *string  `json:"sqlMode,omitempty"`
-	Statements    []string `json:"statements,omitempty"`
-	IncludeData   bool     `json:"includeData"`
-	TransactionID string   `json:"transactionId,omitempty"`
+	Redis         *RedisRequest `json:"redis,omitempty"`
+	Operation     string        `json:"operation"`
+	Name          string        `json:"name"`
+	Charset       string        `json:"charset"`
+	Collation     string        `json:"collation"`
+	SQL           string        `json:"sql"`
+	SQLMode       *string       `json:"sqlMode,omitempty"`
+	Statements    []string      `json:"statements,omitempty"`
+	IncludeData   bool          `json:"includeData"`
+	TransactionID string        `json:"transactionId,omitempty"`
 }
 type QueryResult struct {
 	Columns   []string    `json:"columns"`
@@ -33,6 +34,7 @@ type QueryResult struct {
 	Truncated bool        `json:"truncated"`
 }
 type AdminResult struct {
+	Redis             *RedisResult  `json:"redis,omitempty"`
 	Results           []QueryResult `json:"results"`
 	Completed         int           `json:"completed"`
 	Error             string        `json:"error"`

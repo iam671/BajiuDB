@@ -312,7 +312,7 @@ func TestIsolatedRedisEngineIntegration(t *testing.T) {
 		}
 	}
 	info, err := database.Info(ctx)
-	if err != nil || len(info.Databases) != 1 || info.Databases[0] != "2" {
+	if err != nil || len(info.Databases) < 3 || info.Databases[0] != "0" || info.Databases[2] != "2" {
 		t.Fatal(info, err)
 	}
 	objects, err := redisDB.Objects(ctx, "2", "tables")
@@ -334,5 +334,54 @@ func TestIsolatedRedisEngineIntegration(t *testing.T) {
 	}
 	if _, err = redisDB.Admin(ctx, "2", AdminRequest{Operation: "query", SQL: `["MONITOR"]`}); err == nil {
 		t.Fatal("monitor accepted")
+	}
+	browse := func(op string, req RedisRequest) *RedisResult {
+		t.Helper()
+		result, err := redisDB.Admin(ctx, "2", AdminRequest{Operation: "redis-" + op, Redis: &req})
+		if err != nil || result.Redis == nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+		return result.Redis
+	}
+	scoped, err := redisDB.forDB("2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer scoped.Close()
+	key := "accounts:demo*"
+	if err := scoped.Set(ctx, key, "before", time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	page := browse("list", RedisRequest{Search: "demo*"})
+	if len(page.Keys) != 1 || page.Keys[0].Name != key || page.Keys[0].Preview != "before" || page.Keys[0].Size == nil || page.Keys[0].TTL == nil || *page.Keys[0].TTL <= 0 {
+		t.Fatalf("unexpected metadata: %+v", page.Keys)
+	}
+	detail := browse("read", RedisRequest{Key: page.Keys[0].ID}).Detail
+	if detail == nil || detail.Value != "before" || detail.Version == "" {
+		t.Fatal(detail)
+	}
+	save := RedisRequest{Key: detail.Key.ID, Encoding: "text", Value: "after", Version: detail.Version}
+	browse("save", save)
+	if _, err := redisDB.Admin(ctx, "2", AdminRequest{Operation: "redis-save", Redis: &save}); err == nil {
+		t.Fatal("stale value was accepted")
+	}
+	rename := RedisRequest{Key: detail.Key.ID, Encoding: "text", Name: "hello"}
+	if _, err := redisDB.Admin(ctx, "2", AdminRequest{Operation: "redis-rename", Redis: &rename}); err == nil {
+		t.Fatal("rename overwrote an existing key")
+	}
+	rename.Name = "accounts:renamed"
+	renamed := browse("rename", rename).Renamed
+	readback := browse("read", RedisRequest{Key: renamed.ID}).Detail
+	if readback.Key.Name != rename.Name || readback.Value != "after" || readback.Key.TTL == nil || *readback.Key.TTL <= 0 || *readback.Key.TTL > *page.Keys[0].TTL {
+		t.Fatalf("value or expiration was lost: %+v", readback)
+	}
+	hash := browse("read", RedisRequest{Key: "6d6170"}).Detail
+	browse("save", RedisRequest{Key: hash.Key.ID, Encoding: "json", Version: hash.Version, Value: `[{"field":"new","value":{"hex":"00ff"}}]`})
+	if fields := scoped.HGetAll(ctx, "map").Val(); len(fields) != 1 || fields["new"] != "\x00\xff" {
+		t.Fatalf("unexpected hash readback: %v", fields)
+	}
+	binary := browse("read", RedisRequest{Key: "00ff"}).Detail
+	if binary.Key.Encoding != "hex" || binary.Key.Name != "00ff" || binary.Value != "binary key" {
+		t.Fatal(binary)
 	}
 }

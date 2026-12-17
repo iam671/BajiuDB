@@ -13,9 +13,12 @@ export interface TestResult {success:boolean; message:string; serverVersion:stri
 export interface DatabaseObject {query?:string;name:string;kind:string;engine:string;rows:string;dataLength:string;indexLength:string;autoIncrement:string;comment:string;createdAt:string;modifiedAt:string}
 export interface ObjectList {objects:DatabaseObject[];truncated:boolean}
 export interface ConnectionGroup {id:string;name:string}
-export interface AdminRequest {operation:string;name?:string;charset?:string;collation?:string;sql?:string;sqlMode?:string;includeData?:boolean;transactionId?:string}
+export interface RedisRequest {cursor?:string;search?:string;key?:string;name?:string;encoding?:string;value?:string;version?:string}
+export interface RedisKey {id:string;name:string;encoding:'text'|'hex';type:string;preview:string;size:number|null;ttl:number|null}
+export interface RedisDetail {key:RedisKey;value:string;encoding:'text'|'hex'|'json';version?:string;note?:string}
+export interface AdminRequest {operation:string;name?:string;charset?:string;collation?:string;sql?:string;sqlMode?:string;includeData?:boolean;transactionId?:string;redis?:RedisRequest}
 export interface QueryResult {columns:string[];rows:(string|null)[][];affected:string;truncated:boolean}
-export interface AdminResult {results:QueryResult[];completed:number;error:string;errorCode?:number;text:string;transactionId?:string;transactionActive?:boolean}
+export interface AdminResult {results:QueryResult[];completed:number;error:string;errorCode?:number;text:string;transactionId?:string;transactionActive?:boolean;redis?:{keys?:RedisKey[];cursor?:string;detail?:RedisDetail;renamed?:RedisKey;saved?:boolean}}
 export interface DialogDetails {title:string;body:string;details:string;sql?:string}
 export interface WindowDialog {id:string;kind:'connection'|'connection-type'|'group'|'confirm'|'about'|'database'|'index-fields'|'cell-value';title:string;width:number;height:number;payload:any;revision?:number}
 export interface DialogAction {id:string;action:string;payload:any}

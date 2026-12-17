@@ -59,6 +59,13 @@ func (d *redisDatabase) Info(ctx context.Context) (SessionInfo, error) {
 		}
 	}
 	names := map[int]bool{d.options.DB: true}
+	if settings, err := d.client.ConfigGet(ctx, "databases").Result(); err == nil {
+		if count, err := strconv.Atoi(settings["databases"]); err == nil {
+			for n := 0; n < min(count, 1024); n++ {
+				names[n] = true
+			}
+		}
+	}
 	if text, err := d.client.Info(ctx, "keyspace").Result(); err == nil {
 		for _, line := range strings.Split(text, "\n") {
 			parts := strings.SplitN(line, ":", 2)
@@ -167,6 +174,11 @@ func (d *redisDatabase) Objects(ctx context.Context, database, kind string) (Obj
 }
 func (d *redisDatabase) Admin(ctx context.Context, database string, request AdminRequest) (AdminResult, error) {
 	result := AdminResult{Results: []QueryResult{}}
+	if strings.HasPrefix(request.Operation, "redis-") {
+		var err error
+		result.Redis, err = d.browseRedis(ctx, database, request)
+		return result, err
+	}
 	if request.Operation != "query" {
 		return result, errors.New("Redis 请使用键浏览和 JSON 数组原生命令")
 	}
